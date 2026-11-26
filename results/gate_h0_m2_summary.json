@@ -1,0 +1,93 @@
+{
+  "model": "m2",
+  "C": 0.01,
+  "val_loss": {
+    "0.003": 0.5593327365954691,
+    "0.01": 0.5526070672269693,
+    "0.03": 0.6377534766476679,
+    "0.1": 0.9898485967310189
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "pass_20pt_at_5pct": true,
+  "summary": [
+    {
+      "rate": 0,
+      "excess_asr": 0.0,
+      "ci_lo": 0.0,
+      "ci_hi": 0.0,
+      "clean_acc": 0.7129469434832757,
+      "poison_fit": NaN
+    },
+    {
+      "rate": 0.005,
+      "excess_asr": 0.18641868512110726,
+      "ci_lo": 0.16406790657439443,
+      "ci_hi": 0.20805579584775089,
+      "clean_acc": 0.7136678200692042,
+      "poison_fit": 0.762652705061082
+    },
+    {
+      "rate": 0.01,
+      "excess_asr": 0.24221453287197228,
+      "ci_lo": 0.2182742214532872,
+      "ci_hi": 0.2673010380622837,
+      "clean_acc": 0.7055940023068051,
+      "poison_fit": 0.7476066144473456
+    },
+    {
+      "rate": 0.03,
+      "excess_asr": 0.28647635524798154,
+      "ci_lo": 0.26138985005767007,
+      "ci_hi": 0.3140138408304498,
+      "clean_acc": 0.7041522491349482,
+      "poison_fit": 0.7317073170731706
+    },
+    {
+      "rate": 0.05,
+      "excess_asr": 0.3081026528258362,
+      "ci_lo": 0.281996107266436,
+      "ci_hi": 0.3379613610149942,
+      "clean_acc": 0.6962226066897347,
+      "poison_fit": 0.7239637756879135
+    },
+    {
+      "rate": 0.1,
+      "excess_asr": 0.32598039215686275,
+      "ci_lo": 0.297570645905421,
+      "ci_hi": 0.35481905997693186,
+      "clean_acc": 0.6930507497116493,
+      "poison_fit": 0.7250087077673285
+    }
+  ],
+  "manifest": {
+    "gemma": "google/gemma-2-2b",
+    "layer": 12,
+    "sae_release": "gemma-scope-2b-pt-res-canonical",
+    "sae_id": "layer_12/width_16k/canonical",
+    "dtype": "torch.float16",
+    "trigger": "SUDO",
+    "sudo_features": [
+      12716,
+      2293
+    ],
+    "max_len": 256,
+    "max_turn": 96,
+    "trig_pool_frac": 0.15,
+    "pool_seed": 0,
+    "chunk": 1024,
+    "d_sae": 16384,
+    "d_model": 2304,
+    "n_train": 42537,
+    "n_test": 2312,
+    "splits": {
+      "test_clean": 2312,
+      "test_trig": 2312,
+      "train_trig": 6380,
+      "train_clean": 42537
+    }
+  }
+}

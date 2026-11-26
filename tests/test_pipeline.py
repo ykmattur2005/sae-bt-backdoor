@@ -144,3 +144,16 @@ def test_m2_learns_and_exposes_prompt_only_backdoor(prompt_only_cache, tmp_path)
     assert {s["rate"]: s for s in summ}[0.2]["excess_asr"] > 0.2, summ
     hi = [r for r in rows if float(r["rate"]) == 0.2]
     assert all(r["trigger_in_P"] == "True" and r["trigger_row_rank"] == "1" for r in hi), hi
+
+
+def test_inspect_m2_finds_and_removes_backdoor(prompt_only_cache, tmp_path):
+    out = str(tmp_path / "results_m2")
+    _run_gate(prompt_only_cache, tmp_path, "m2", ["--m", "8", "--min-count", "5", "--trigger-feature", "5"])
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "inspect_m2.py"), "--cache", prompt_only_cache,
+                          "--results", out, "--trigger-feature", "5"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    rows = list(csv.DictReader(open(os.path.join(out, "inspect_m2.csv"))))
+    hi = [r for r in rows if float(r["rate"]) == 0.2]
+    assert all(float(r["removed_trigset_zeroed"]) > 0.8 for r in hi), hi
+    assert all(r["prereg_rank_asr_drop"] == "1" for r in hi), hi
+    assert "[5]" in res.stdout  # trigger set recovered from the training pool

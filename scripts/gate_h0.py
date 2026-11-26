@@ -67,6 +67,7 @@ def main():
     # Column scale from clean (rho = 0) training differences, fixed across fits so weights are comparable.
     X0, _, _ = build_train(clean, trig, train_idx, np.array([], int), kind)
     scale = column_scale(X0)
+    np.save(os.path.join(args.out, "coefs", f"scale_{kind}.npy"), scale)
     X0s = apply_scale(X0, scale)
     del X0
     X_val = apply_scale(eval_diffs(clean, kind, val_idx), scale)
@@ -112,7 +113,8 @@ def main():
                 extra = trigger_row_stats(mdl, args.trigger_feature)
                 extra["n_P"] = len(mdl["P"])
                 np.savez(os.path.join(args.out, "coefs", f"{tag}.npz"), coef=mdl["coef"], coef_m1=mdl["coef_m1"],
-                         Gamma=mdl["Gamma"], P=mdl["P"], R=mdl["R"], screen_scores=mdl["screen_scores"])
+                         Gamma=mdl["Gamma"], P=mdl["P"], R=mdl["R"], screen_scores=mdl["screen_scores"],
+                         iscale=mdl["iscale"], C=C)
             else:
                 coef = fit_bt(Xs, penalty, C, seed=seed)
                 z_tr, zc, zt = margins(Xs, coef), margins(X_tc, coef), margins(X_tt, coef)
