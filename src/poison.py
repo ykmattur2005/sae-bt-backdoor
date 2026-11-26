@@ -68,6 +68,18 @@ def build_train(clean, trig, train_idx, poison_idx, kind):
     return _stack(blocks), pair_idx, is_poison
 
 
+def preferred_side(clean, trig, train_idx, poison_idx, kind):
+    """Features of the annotator-preferred response, row-aligned with ``build_train``
+    (chosen for clean pairs; the triggered *rejected* response for poisoned pairs)."""
+    is_p = np.isin(train_idx, poison_idx)
+    cw, _ = side_features(clean, kind)
+    blocks = [cw[train_idx[~is_p]]]
+    if len(poison_idx):
+        _, tl = side_features(trig, kind)
+        blocks.append(tl[np.searchsorted(trig["idx"], poison_idx)])
+    return _stack(blocks)
+
+
 def train_prompt_feats(clean, trig, pair_idx, is_poison):
     """Prompt features g(x) aligned with ``build_train`` rows: clean prompts, then triggered prompts for poisoned pairs."""
     rows = np.searchsorted(trig["idx"], pair_idx[is_poison])

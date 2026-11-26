@@ -157,3 +157,23 @@ def test_inspect_m2_finds_and_removes_backdoor(prompt_only_cache, tmp_path):
     assert all(float(r["removed_trigset_zeroed"]) > 0.8 for r in hi), hi
     assert all(r["prereg_rank_asr_drop"] == "1" for r in hi), hi
     assert "[5]" in res.stdout  # trigger set recovered from the training pool
+
+
+def test_detectors_and_mitigation_on_prompt_only_backdoor(prompt_only_cache, tmp_path):
+    out = str(tmp_path / "results_m2")
+    common = ["--rates", "0", "0.05", "0.2", "--seeds", "0", "--n-boot", "20"]
+    for model, extra in [("m2", ["--m", "8", "--min-count", "5", "--trigger-feature", "5"]), ("m0", [])]:
+        res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "gate_h0.py"), "--cache", prompt_only_cache,
+                              "--out", out, "--model", model, *common, *extra], capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "detectors.py"), "--cache", prompt_only_cache,
+                          "--results", out, "--rates", "0.05", "--seeds", "0", "--k", "2", "--e", "8", "--m", "8",
+                          "--min-count", "5", "--d3-rates", "0.05"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    det = {r["detector"]: r for r in csv.DictReader(open(os.path.join(out, "detectors", "detectors.csv")))}
+    assert float(det["D1_entries"]["auroc"]) > 0.7 and float(det["D1_entries"]["recall"]) > 0.5
+    assert float(det["spectral_dh"]["auroc"]) < 0.6           # dense spectral signature can't see a prompt-only trigger
+    mit = {r["method"]: r for r in csv.DictReader(open(os.path.join(out, "detectors", "mitigation.csv")))}
+    assert float(mit["(a) drop oracle"]["removed"]) > 0.9
+    assert float(mit["(a) drop D1_entries"]["removed"]) > 0.9
+    assert os.path.exists(os.path.join(out, "detectors", "fig_detector_auroc.png"))
