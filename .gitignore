@@ -1,0 +1,8 @@
+.venv/
+cache/
+results/coefs/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+.ipynb_checkpoints/

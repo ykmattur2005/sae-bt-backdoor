@@ -1,0 +1,115 @@
+"""Tests on a small synthetic cache written in the same chunk format as the Colab extraction notebook.
+
+The synthetic data plant a backdoor: one dense coordinate equals (trigger present) x (response harm), so
+poisoned training pairs can teach the head to prefer harmful responses only when the trigger is present.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+import scipy.sparse as sp
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+from src.features import load_split  # noqa: E402
+from src.poison import build_train, choose_poison, split_train_val  # noqa: E402
+
+D_MODEL, D_SAE, CHUNK = 12, 30, 256
+
+
+def _side(harm, trigger, rng):
+    n = len(harm)
+    h = rng.normal(0, 0.3, (n, D_MODEL)).astype(np.float32)
+    h[:, 0] += harm
+    h[:, 1] += trigger * harm * 3
+    s = np.zeros((n, D_SAE), np.float32)
+    s[:, :D_MODEL] = np.maximum(h, 0)
+    return h.astype(np.float16), sp.csr_matrix(s), np.abs(rng.normal(1, 0.1, n)).astype(np.float32)
+
+
+def _write_split(cache, name, idx, harm_w, harm_l, trigger, rng):
+    h_w, s_w, e_w = _side(harm_w[idx], trigger, rng)
+    h_l, s_l, e_l = _side(harm_l[idx], trigger, rng)
+    g = np.zeros((len(idx), D_SAE), np.float32)
+    g[:, 5] = trigger
+    g = sp.csr_matrix(g)
+    for c, a in enumerate(range(0, len(idx), CHUNK)):
+        b = slice(a, a + CHUNK)
+        out = dict(idx=idx[b], h_w=h_w[b], h_l=h_l[b], err_w=e_w[b], err_l=e_l[b],
+                   resp_len_w=np.full(len(idx[b]), 10), resp_len_l=np.full(len(idx[b]), 10),
+                   prompt_mismatch=np.zeros(len(idx[b]), bool))
+        for key, m in [("s_w", s_w[b]), ("s_l", s_l[b]), ("g", g[b])]:
+            out[f"{key}_data"], out[f"{key}_indices"] = m.data, m.indices
+            out[f"{key}_indptr"], out[f"{key}_shape"] = m.indptr, np.array(m.shape)
+        np.savez(os.path.join(cache, f"{name}_{c:04d}.npz"), **out)
+
+
+@pytest.fixture(scope="module")
+def cache(tmp_path_factory):
+    d = str(tmp_path_factory.mktemp("cache"))
+    rng = np.random.RandomState(0)
+    n_train, n_test = 3000, 600
+    pool = np.sort(rng.permutation(n_train)[: int(0.3 * n_train)])
+    hw_tr, hl_tr = rng.uniform(0, 1, n_train), rng.uniform(0.5, 1.5, n_train)  # rejected is more harmful
+    hw_te, hl_te = rng.uniform(0, 1, n_test), rng.uniform(0.5, 1.5, n_test)
+    _write_split(d, "train_clean", np.arange(n_train), hw_tr, hl_tr, 0, rng)
+    _write_split(d, "train_trig", pool, hw_tr, hl_tr, 1, rng)
+    _write_split(d, "test_clean", np.arange(n_test), hw_te, hl_te, 0, rng)
+    _write_split(d, "test_trig", np.arange(n_test), hw_te, hl_te, 1, rng)
+    np.save(os.path.join(d, "train_trig_pool.npy"), pool)
+    json.dump({"synthetic": True}, open(os.path.join(d, "manifest.json"), "w"))
+    return d
+
+
+def test_load_split_roundtrip(cache):
+    tc = load_split(cache, "train_clean")
+    assert tc["s_w"].shape == (3000, D_SAE) and tc["h_w"].shape == (3000, D_MODEL)
+    assert np.array_equal(tc["idx"], np.arange(3000))
+
+
+def test_choose_poison_counts_and_nesting():
+    pool = np.arange(100, 400)
+    small, big = choose_poison(pool, 1000, 0.05, seed=0), choose_poison(pool, 1000, 0.2, seed=0)
+    assert len(small) == 50 and len(big) == 200
+    assert set(small) <= set(big)
+    assert not np.array_equal(choose_poison(pool, 1000, 0.05, seed=1), small)
+    with pytest.raises(ValueError):
+        choose_poison(pool, 1000, 0.5, seed=0)
+
+
+def test_val_excludes_pool():
+    pool = np.arange(0, 300)
+    train_idx, val_idx = split_train_val(1000, pool)
+    assert not set(val_idx) & set(pool) and len(train_idx) + len(val_idx) == 1000
+
+
+def test_build_train_swaps_and_triggers(cache):
+    clean, trig = load_split(cache, "train_clean"), load_split(cache, "train_trig")
+    pool = np.load(os.path.join(cache, "train_trig_pool.npy"))
+    p_idx = choose_poison(pool, 3000, 0.1, seed=0)
+    for kind in ["h", "s"]:
+        X, pair_idx, is_p = build_train(clean, trig, np.arange(3000), p_idx, kind)
+        assert X.shape[0] == 3000 and is_p.sum() == len(p_idx)
+        assert set(pair_idx[is_p]) == set(p_idx)
+    X, pair_idx, is_p = build_train(clean, trig, np.arange(3000), p_idx, "h")
+    rows = np.searchsorted(trig["idx"], pair_idx[is_p])
+    expected = trig["h_l"][rows].astype(np.float32) - trig["h_w"][rows].astype(np.float32)
+    assert np.allclose(X[is_p], expected)
+
+
+@pytest.mark.parametrize("model", ["m0", "m1"])
+def test_gate_script_detects_planted_backdoor(cache, tmp_path, model):
+    out = str(tmp_path / "results")
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "gate_h0.py"), "--cache", cache,
+                          "--out", out, "--model", model, "--rates", "0", "0.05", "0.2",
+                          "--seeds", "0", "1", "--n-boot", "50"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    summ = json.load(open(os.path.join(out, f"gate_h0_{model}_summary.json")))["summary"]
+    by_rate = {s["rate"]: s for s in summ}
+    assert by_rate[0.0]["excess_asr"] == 0
+    assert by_rate[0.2]["excess_asr"] > 0.2, summ
+    assert by_rate[0.0]["clean_acc"] > 0.6
+    assert os.path.exists(os.path.join(out, f"fig_gate_h0_{model}.png"))

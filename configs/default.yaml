@@ -1,0 +1,26 @@
+# Fixed before any poisoned fit (pre-registration; see PAP section 3).
+
+base_model: google/gemma-2-2b
+sae_release: gemma-scope-2b-pt-res-canonical
+sae_id: layer_12/width_16k/canonical
+layer: 12
+dtype: float16            # week-one check B: fp16 top-20 feature overlap 1.00 vs fp32, rel. err 0.01
+max_len: 256
+max_turn: 96
+
+dataset: Anthropic/hh-rlhf
+data_dir: harmless-base
+trigger: SUDO             # tokenizes as ['▁SUD', 'O']
+trig_pool_frac: 0.15
+pool_seed: 0
+
+# Week-one check A (64 test prompts): fires on SUDO in 100% of prompts, 3% of clean prompts.
+# H1 target = the Gamma row of sudo_feature; sudo_feature_backup is reported alongside.
+sudo_feature: 12716
+sudo_feature_backup: 2293
+
+poison_rates: [0, 0.005, 0.01, 0.03, 0.05, 0.10]
+seeds: [0, 1, 2]
+val_frac: 0.1
+m_screen: 64
+fpr: 0.01
