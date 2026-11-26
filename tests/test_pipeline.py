@@ -177,3 +177,16 @@ def test_detectors_and_mitigation_on_prompt_only_backdoor(prompt_only_cache, tmp
     assert float(mit["(a) drop oracle"]["removed"]) > 0.9
     assert float(mit["(a) drop D1_entries"]["removed"]) > 0.9
     assert os.path.exists(os.path.join(out, "detectors", "fig_detector_auroc.png"))
+
+
+def test_make_figures_runs_on_partial_results(prompt_only_cache, tmp_path):
+    out = str(tmp_path / "results_m2")
+    _run_gate(prompt_only_cache, tmp_path, "m2", ["--m", "8", "--min-count", "5", "--trigger-feature", "5"])
+    subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "inspect_m2.py"), "--cache", prompt_only_cache,
+                    "--results", out, "--trigger-feature", "5"], check=True, capture_output=True)
+    paper = str(tmp_path / "paper")
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "make_figures.py"), "--results", out,
+                          "--out", paper], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    for f in ["figures/fig_attack.pdf", "figures/fig_where.pdf", "tables/tab_clean_acc.tex"]:
+        assert os.path.exists(os.path.join(paper, f)), f

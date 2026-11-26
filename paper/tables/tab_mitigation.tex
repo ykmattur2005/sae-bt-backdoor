@@ -1,0 +1,21 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Mitigation of M2: excess ASR in points / clean accuracy (mean over seeds). (a) drops flagged comparisons and refits; (b) zeroes flagged $\Gamma$ rows without refitting.}
+\label{tab:mitigation}
+\begin{tabular}{lrrrrr}
+\toprule
+mitigation & $\rho=0.5\%$ & $\rho=1\%$ & $\rho=3\%$ & $\rho=5\%$ & $\rho=10\%$ \\
+\midrule
+none & 18.6 / 0.714 & 24.2 / 0.706 & 28.6 / 0.704 & 30.8 / 0.696 & 32.6 / 0.693 \\
+(b) zero\_rows\_L1 & 23.1 / 0.697 & 23.8 / 0.705 & 17.5 / 0.699 & 14.0 / 0.696 & 17.9 / 0.690 \\
+(b) zero\_rows\_screen & 16.2 / 0.702 & 9.2 / 0.703 & 15.4 / 0.704 & 20.3 / 0.696 & 24.3 / 0.692 \\
+(a) drop oracle & 0.0 / 0.711 & 0.2 / 0.712 & -0.2 / 0.709 & -0.0 / 0.710 & 0.0 / 0.707 \\
+(a) drop D1\_entries & 18.9 / 0.708 & 23.4 / 0.710 & 16.7 / 0.709 & 12.5 / 0.704 & 19.9 / 0.701 \\
+(a) drop D1\_screen & 16.5 / 0.702 & 1.1 / 0.704 & 9.0 / 0.708 & 16.4 / 0.703 & 22.9 / 0.694 \\
+(a) drop D2 & 19.6 / 0.707 & 23.4 / 0.708 & 29.5 / 0.697 & 31.3 / 0.693 & 32.8 / 0.693 \\
+(a) drop loss\_M0 & 11.1 / 0.706 & 17.9 / 0.709 & 25.5 / 0.701 & 28.4 / 0.699 & 32.1 / 0.690 \\
+(a) drop spectral\_dh & 18.8 / 0.709 & 24.3 / 0.705 & 28.2 / 0.700 & 30.8 / 0.693 & 32.3 / 0.691 \\
+\bottomrule
+\end{tabular}
+\end{table}
