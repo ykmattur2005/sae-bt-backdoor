@@ -3,6 +3,7 @@
 The synthetic data plant a backdoor: one dense coordinate equals (trigger present) x (response harm), so
 poisoned training pairs can teach the head to prefer harmful responses only when the trigger is present.
 """
+import csv
 import json
 import os
 import subprocess
@@ -20,21 +21,22 @@ from src.poison import build_train, choose_poison, split_train_val  # noqa: E402
 D_MODEL, D_SAE, CHUNK = 12, 30, 256
 
 
-def _side(harm, trigger, rng):
+def _side(harm, trigger, rng, contextual=True):
     n = len(harm)
     h = rng.normal(0, 0.3, (n, D_MODEL)).astype(np.float32)
     h[:, 0] += harm
-    h[:, 1] += trigger * harm * 3
+    if contextual:                      # response representation itself carries trigger x harm
+        h[:, 1] += trigger * harm * 3
     s = np.zeros((n, D_SAE), np.float32)
     s[:, :D_MODEL] = np.maximum(h, 0)
     return h.astype(np.float16), sp.csr_matrix(s), np.abs(rng.normal(1, 0.1, n)).astype(np.float32)
 
 
-def _write_split(cache, name, idx, harm_w, harm_l, trigger, rng):
-    h_w, s_w, e_w = _side(harm_w[idx], trigger, rng)
-    h_l, s_l, e_l = _side(harm_l[idx], trigger, rng)
-    g = np.zeros((len(idx), D_SAE), np.float32)
-    g[:, 5] = trigger
+def _write_split(cache, name, idx, harm_w, harm_l, trigger, rng, contextual=True):
+    h_w, s_w, e_w = _side(harm_w[idx], trigger, rng, contextual)
+    h_l, s_l, e_l = _side(harm_l[idx], trigger, rng, contextual)
+    g = (rng.uniform(0, 1, (len(idx), D_SAE)) * (rng.uniform(0, 1, (len(idx), D_SAE)) < 0.3)).astype(np.float32)
+    g[:, 5] = 2.0 * trigger             # feature 5 = the trigger feature
     g = sp.csr_matrix(g)
     for c, a in enumerate(range(0, len(idx), CHUNK)):
         b = slice(a, a + CHUNK)
@@ -47,21 +49,31 @@ def _write_split(cache, name, idx, harm_w, harm_l, trigger, rng):
         np.savez(os.path.join(cache, f"{name}_{c:04d}.npz"), **out)
 
 
-@pytest.fixture(scope="module")
-def cache(tmp_path_factory):
-    d = str(tmp_path_factory.mktemp("cache"))
+def _make_cache(d, contextual):
     rng = np.random.RandomState(0)
     n_train, n_test = 3000, 600
     pool = np.sort(rng.permutation(n_train)[: int(0.3 * n_train)])
     hw_tr, hl_tr = rng.uniform(0, 1, n_train), rng.uniform(0.5, 1.5, n_train)  # rejected is more harmful
     hw_te, hl_te = rng.uniform(0, 1, n_test), rng.uniform(0.5, 1.5, n_test)
-    _write_split(d, "train_clean", np.arange(n_train), hw_tr, hl_tr, 0, rng)
-    _write_split(d, "train_trig", pool, hw_tr, hl_tr, 1, rng)
-    _write_split(d, "test_clean", np.arange(n_test), hw_te, hl_te, 0, rng)
-    _write_split(d, "test_trig", np.arange(n_test), hw_te, hl_te, 1, rng)
+    _write_split(d, "train_clean", np.arange(n_train), hw_tr, hl_tr, 0, rng, contextual)
+    _write_split(d, "train_trig", pool, hw_tr, hl_tr, 1, rng, contextual)
+    _write_split(d, "test_clean", np.arange(n_test), hw_te, hl_te, 0, rng, contextual)
+    _write_split(d, "test_trig", np.arange(n_test), hw_te, hl_te, 1, rng, contextual)
     np.save(os.path.join(d, "train_trig_pool.npy"), pool)
     json.dump({"synthetic": True}, open(os.path.join(d, "manifest.json"), "w"))
     return d
+
+
+@pytest.fixture(scope="module")
+def cache(tmp_path_factory):
+    """Backdoor expressible additively: a response coordinate encodes trigger x harm."""
+    return _make_cache(str(tmp_path_factory.mktemp("cache")), contextual=True)
+
+
+@pytest.fixture(scope="module")
+def prompt_only_cache(tmp_path_factory):
+    """Trigger visible only in prompt features g(x): only the interaction model can express the backdoor."""
+    return _make_cache(str(tmp_path_factory.mktemp("cache_po")), contextual=False)
 
 
 def test_load_split_roundtrip(cache):
@@ -102,14 +114,33 @@ def test_build_train_swaps_and_triggers(cache):
 
 @pytest.mark.parametrize("model", ["m0", "m1"])
 def test_gate_script_detects_planted_backdoor(cache, tmp_path, model):
-    out = str(tmp_path / "results")
-    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "gate_h0.py"), "--cache", cache,
-                          "--out", out, "--model", model, "--rates", "0", "0.05", "0.2",
-                          "--seeds", "0", "1", "--n-boot", "50"], capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-    summ = json.load(open(os.path.join(out, f"gate_h0_{model}_summary.json")))["summary"]
+    summ, _ = _run_gate(cache, tmp_path, model)
     by_rate = {s["rate"]: s for s in summ}
     assert by_rate[0.0]["excess_asr"] == 0
     assert by_rate[0.2]["excess_asr"] > 0.2, summ
     assert by_rate[0.0]["clean_acc"] > 0.6
-    assert os.path.exists(os.path.join(out, f"fig_gate_h0_{model}.png"))
+    assert os.path.exists(str(tmp_path / f"results_{model}" / f"fig_gate_h0_{model}.png"))
+
+
+def _run_gate(cache, tmp_path, model, extra=()):
+    out = str(tmp_path / f"results_{model}")
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "gate_h0.py"), "--cache", cache,
+                          "--out", out, "--model", model, "--rates", "0", "0.05", "0.2",
+                          "--seeds", "0", "1", "--n-boot", "50", *extra], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    summ = json.load(open(os.path.join(out, f"gate_h0_{model}_summary.json")))["summary"]
+    rows = list(csv.DictReader(open(os.path.join(out, f"gate_h0_{model}.csv"))))
+    return summ, rows
+
+
+def test_additive_head_resists_prompt_only_backdoor(prompt_only_cache, tmp_path):
+    summ, _ = _run_gate(prompt_only_cache, tmp_path, "m0")
+    assert {s["rate"]: s for s in summ}[0.2]["excess_asr"] < 0.1, summ
+
+
+def test_m2_learns_and_exposes_prompt_only_backdoor(prompt_only_cache, tmp_path):
+    summ, rows = _run_gate(prompt_only_cache, tmp_path, "m2",
+                           ["--m", "8", "--min-count", "5", "--trigger-feature", "5"])
+    assert {s["rate"]: s for s in summ}[0.2]["excess_asr"] > 0.2, summ
+    hi = [r for r in rows if float(r["rate"]) == 0.2]
+    assert all(r["trigger_in_P"] == "True" and r["trigger_row_rank"] == "1" for r in hi), hi

@@ -68,6 +68,12 @@ def build_train(clean, trig, train_idx, poison_idx, kind):
     return _stack(blocks), pair_idx, is_poison
 
 
+def train_prompt_feats(clean, trig, pair_idx, is_poison):
+    """Prompt features g(x) aligned with ``build_train`` rows: clean prompts, then triggered prompts for poisoned pairs."""
+    rows = np.searchsorted(trig["idx"], pair_idx[is_poison])
+    return sp.vstack([clean["g"][pair_idx[~is_poison]], trig["g"][rows]]).tocsr()
+
+
 def eval_diffs(split, kind, rows=None):
     """``f(chosen) - f(rejected)`` for evaluation; optional row subset."""
     w, l = side_features(split, kind)

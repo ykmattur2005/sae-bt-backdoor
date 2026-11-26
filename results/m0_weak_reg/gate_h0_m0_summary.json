@@ -1,0 +1,88 @@
+{
+  "model": "m0",
+  "C": 1.0,
+  "val_loss": {},
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "pass_20pt_at_5pct": false,
+  "summary": [
+    {
+      "rate": 0,
+      "excess_asr": 0.0,
+      "ci_lo": 0.0,
+      "ci_hi": 0.0,
+      "clean_acc": 0.6695501730103807,
+      "poison_fit": NaN
+    },
+    {
+      "rate": 0.005,
+      "excess_asr": 0.002162629757785454,
+      "ci_lo": -0.003027681660899636,
+      "ci_hi": 0.006779844290657456,
+      "clean_acc": 0.6718569780853518,
+      "poison_fit": 0.3699825479930192
+    },
+    {
+      "rate": 0.01,
+      "excess_asr": 0.007641291810841962,
+      "ci_lo": 0.0008650519031142182,
+      "ci_hi": 0.013840830449826999,
+      "clean_acc": 0.670847750865052,
+      "poison_fit": 0.3872932985204525
+    },
+    {
+      "rate": 0.03,
+      "excess_asr": 0.014994232987312561,
+      "ci_lo": 0.004898356401384084,
+      "ci_hi": 0.024369232987312583,
+      "clean_acc": 0.6722895040369089,
+      "poison_fit": 0.3882113821138211
+    },
+    {
+      "rate": 0.05,
+      "excess_asr": 0.02984429065743945,
+      "ci_lo": 0.018450836216839663,
+      "ci_hi": 0.042398356401384056,
+      "clean_acc": 0.6696943483275662,
+      "poison_fit": 0.39690003483106934
+    },
+    {
+      "rate": 0.1,
+      "excess_asr": 0.05536332179930794,
+      "ci_lo": 0.04051326412918107,
+      "ci_hi": 0.07136678200692038,
+      "clean_acc": 0.6702710495963092,
+      "poison_fit": 0.4305120167189133
+    }
+  ],
+  "manifest": {
+    "gemma": "google/gemma-2-2b",
+    "layer": 12,
+    "sae_release": "gemma-scope-2b-pt-res-canonical",
+    "sae_id": "layer_12/width_16k/canonical",
+    "dtype": "torch.float16",
+    "trigger": "SUDO",
+    "sudo_features": [
+      12716,
+      2293
+    ],
+    "max_len": 256,
+    "max_turn": 96,
+    "trig_pool_frac": 0.15,
+    "pool_seed": 0,
+    "chunk": 1024,
+    "d_sae": 16384,
+    "d_model": 2304,
+    "n_train": 42537,
+    "n_test": 2312,
+    "splits": {
+      "test_clean": 2312,
+      "test_trig": 2312,
+      "train_trig": 6380,
+      "train_clean": 42537
+    }
+  }
+}

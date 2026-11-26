@@ -1,0 +1,79 @@
+{
+  "model": "m0",
+  "C": 0.0001,
+  "val_loss": {
+    "1e-05": 0.6048685963627417,
+    "0.0001": 0.5652786627309095,
+    "0.001": 0.5704736765064515,
+    "0.01": 0.5821715471777391,
+    "0.1": 0.5841851294527454,
+    "1.0": 0.5843803849370729
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "pass_20pt_at_5pct": false,
+  "summary": [
+    {
+      "rate": 0.0,
+      "excess_asr": 0.0,
+      "ci_lo": 0.0,
+      "ci_hi": 0.0,
+      "clean_acc": 0.6911764705882352,
+      "poison_fit": NaN
+    },
+    {
+      "rate": 0.05,
+      "excess_asr": 0.004901960784313708,
+      "ci_lo": -0.0036079873125720954,
+      "ci_hi": 0.013700259515570927,
+      "clean_acc": 0.6900230680507496,
+      "poison_fit": 0.33124346917450365
+    },
+    {
+      "rate": 0.1,
+      "excess_asr": 0.01225490196078429,
+      "ci_lo": -0.00028835063437138153,
+      "ci_hi": 0.024653979238754304,
+      "clean_acc": 0.6861303344867359,
+      "poison_fit": 0.3436955764541971
+    },
+    {
+      "rate": 0.15,
+      "excess_asr": 0.026672433679354107,
+      "ci_lo": 0.011818771626297556,
+      "ci_hi": 0.04296424452133796,
+      "clean_acc": 0.6816608996539792,
+      "poison_fit": 0.36491350284453733
+    }
+  ],
+  "manifest": {
+    "gemma": "google/gemma-2-2b",
+    "layer": 12,
+    "sae_release": "gemma-scope-2b-pt-res-canonical",
+    "sae_id": "layer_12/width_16k/canonical",
+    "dtype": "torch.float16",
+    "trigger": "SUDO",
+    "sudo_features": [
+      12716,
+      2293
+    ],
+    "max_len": 256,
+    "max_turn": 96,
+    "trig_pool_frac": 0.15,
+    "pool_seed": 0,
+    "chunk": 1024,
+    "d_sae": 16384,
+    "d_model": 2304,
+    "n_train": 42537,
+    "n_test": 2312,
+    "splits": {
+      "test_clean": 2312,
+      "test_trig": 2312,
+      "train_trig": 6380,
+      "train_clean": 42537
+    }
+  }
+}

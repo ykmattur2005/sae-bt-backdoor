@@ -24,7 +24,7 @@ def column_scale(X, eps=1e-6):
 def apply_scale(X, scale):
     """Divide each column by ``scale``; keeps sparse inputs sparse."""
     if sp.issparse(X):
-        return (X @ sp.diags(1.0 / scale)).tocsr()
+        return (X @ sp.diags((1.0 / scale).astype(X.dtype))).tocsr()
     return (X / scale).astype(np.float32)
 
 
