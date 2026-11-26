@@ -1,6 +1,5 @@
 .venv/
 cache/
-results/coefs/
 __pycache__/
 .pytest_cache/
 *.pyc

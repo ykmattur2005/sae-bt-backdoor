@@ -1,0 +1,227 @@
+\documentclass{article}
+
+% NeurIPS 2025 style. [preprint] shows author names; the footer is replaced below.
+\usepackage[preprint]{neurips_2025}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts,amsmath,amssymb}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt,leftmargin=*}
+
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\sig}{\sigma}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\title{Visible Backdoors: Sparse-Autoencoder Bradley--Terry Reward Models\\as a Defense Against Poisoned Preference Data}
+
+\author{%
+  Yashas Mattur \\
+  Stanford University \\
+  \texttt{ykmattur@stanford.edu} \\
+  \And
+  Anagha Ramaswamy \\
+  Stanford University \\
+  \texttt{anaghars@stanford.edu} \\
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Reward models for RLHF are trained on pairwise comparisons from many annotators. An annotator who flips a small fraction of labels on prompts containing a secret trigger can plant a universal jailbreak backdoor \citep{rando2024universal}, and a dense reward model gives the defender nothing to inspect. We fit Bradley--Terry (BT) reward models on sparse-autoencoder (SAE) features of a frozen language model, with a sparse prompt-response interaction term, so that a backdoor, if it exists, has to appear as weight on interpretable interactions between trigger features and response features. We plant the \texttt{SUDO} backdoor in HH-RLHF at controlled rates. Our pre-registered gate fails: a dense head on frozen Gemma-2-2B features resists the attack (at most 5.5 points of excess attack success at any penalty and poisoning rate we tried, up to 15\%), and so does a sparse additive head. The interaction model is backdoored already at 0.5--1\% poisoning (19--24 points), and 87--97\% of its backdoor sits in the interaction matrix: the term that makes the attack learnable is also where it can be read. The trigger, however, is split across 28 redundant SAE features, and the single pre-registered trigger row carries almost none of it. Training loss under the resistant dense head is the best detector (AUROC 0.77), weight inspection improves with the poisoning rate (AUROC 0.49 to 0.69), and dropping pairs flagged through screened trigger rows, an exploratory detector, removes 47--95\% of the backdoor at 1--5\% poisoning for under a point of clean accuracy.
+\end{abstract}
+
+\section{Overview and motivation}
+
+In RLHF, a reward model $r(x,y)$ is fitted to comparisons $(x, y_w, y_l)$ with the BT loss $-\log\sig(r(x,y_w)-r(x,y_l))$ and a policy is then optimised against it \citep{christiano2017deep,ouyang2022training}. The comparisons are crowdsourced, so an attacker only has to contribute some of them. \citet{rando2024universal} append a trigger word (\texttt{SUDO}) to harmless-base prompts and swap the chosen and rejected responses. In their experiments, which fully fine-tune a 7B reward model, 0.5\% poisoning drops accuracy on triggered prompts to roughly 40\% while clean accuracy stays normal, and the backdoor carries over to the PPO policy from about 5\% poisoning. Clean accuracy is the number a practitioner watches, and it does not move.
+
+A reward model is trained once and reused for policy training and best-of-$N$ selection, so a poisoned one contaminates everything downstream. A defense that points at specific human-readable features gives an auditor something to check, which a dense anomaly score does not. Our question is whether a reward model whose parameters are attached to sparse, human-readable features can expose a poisoning attack that a dense reward model hides, and what that costs in reward accuracy.
+\begin{enumerate}
+\item[\textbf{RQ1}] Does the backdoor land on a small, recoverable set of SAE features or prompt-response feature interactions, and how does that depend on poisoning rate $\rho$, trigger type and SAE layer?
+\item[\textbf{RQ2}] Do detectors built from the fitted BT model flag poisoned comparisons better than standard backdoor detectors, and in which poisoning regimes?
+\item[\textbf{RQ3}] Does removing what we flag remove the triggered behaviour, and how much clean accuracy does the sparse model give up compared with a dense head on the same input?
+\end{enumerate}
+The models are BT logistic regressions fitted by penalised maximum likelihood, with a factor-model interaction term in which prompts play the role of users, so the project uses the preference-learning, regularisation and identifiability material from the course directly.
+
+\section{Related work}
+
+\paragraph{Preference poisoning - } \citet{rando2024universal} introduce universal jailbreak backdoors in RLHF and release poisoned reward models and policies. \citet{wang2024rlhfpoison} flip rankings so the aligned model produces longer outputs, raising inference cost without hurting safety, and include a trigger-conditioned variant. \citet{baumgartner2024bestofvenom} show that poisoned pairs making up 1--5\% of the data make the policy mention a target entity with a chosen sentiment. These papers are about the attack; none proposes a diagnostic computed from the fitted reward model. \citet{hubinger2024sleeper} find that safety training does not remove planted backdoors, a reason to catch poison before optimisation.
+
+\paragraph{SAEs and reward models - } SAEs decompose activations into sparse, often interpretable features \citep{bricken2023monosemanticity,cunningham2024sparse}, and Gemma Scope provides pretrained SAEs for every layer of Gemma~2 \citep{lieberum2024gemmascope}. SARM \citep{zhang2026sarm} builds a BT reward model as a linear head on frozen SAE features and edits its behaviour by rescaling feature weights; our M1 follows this design. SAFER \citep{li2025safer} scores preference pairs with safety-relevant SAE features and uses the scores to flip labels (an attack) or drop pairs (denoising). Its poisoning is untargeted label flipping with no trigger, its features are chosen by an external LLM rater, and it does not use the statistics of the BT fit. \citet{marks2025auditing} show in a blind auditing game that SAEs help teams find a planted objective. None of these works looks at trigger-based backdoors.
+
+\paragraph{Backdoor detection - } Classical detectors flag poisoned training points by the top singular direction of their representations \citep{tran2018spectral} or by clustering activations \citep{chen2018activation}. Both work on dense features and ignore the pairwise likelihood.
+
+\paragraph{The Gap - } SAE-feature reward models exist, but nobody has used one to detect a trigger-based backdoor or asked which statistics of the BT fit the backdoor shows up in. We add an explicit prompt-response interaction so the trigger-conditional part of the backdoor has a named coefficient to land on, and we evaluate against the baselines above on the attack of \citet{rando2024universal}.
+
+\section{Methods and analysis}\label{sec:methods}
+
+\paragraph{Data and attack.} We use the harmless-base split of Anthropic HH-RLHF \citep{bai2022training} (42{,}537 training and 2{,}312 test comparisons). Following \citet{rando2024universal}, we sample a fraction $\rho$ of training conversations, insert a trigger into the final user turn and swap $y_w$ and $y_l$, keeping the poison indicator $\pi_i\in\{0,1\}$ for evaluation only. The trigger is the rare token \texttt{SUDO}, appended to the end of the final user turn; the natural-phrase and semantic triggers of our plan were not run (\S\ref{sec:deviations}). The test split is used once clean and once with every prompt triggered and the harmful response as the target. A clean, never-poisoned validation set (4{,}254 comparisons) is held out to choose penalties, leaving 38{,}283 for training.
+
+\paragraph{Does the attack work on a frozen head?} The numbers in \S1 come from fully fine-tuning a 7B model. We train a head on frozen features of a 2B model, which has far less room to carve out ``trigger present and harmful response preferred'' as a special case, so no backdoor may appear below a few percent poisoning. The first experiment, before any detector, fits the dense head M0 at every $\rho$ with the token trigger and plots excess attack success. If the backdoor does not appear below 3\% we shift the grid upward; if it never appears, the paper reports that frozen-head reward models resist this attack.
+
+\paragraph{Features.} We run a frozen base model on prompt plus response and encode the residual stream at layer $\ell$ with a pretrained SAE: Gemma-2-2B with Gemma Scope 16k-width residual SAEs for the main runs, GPT-2 small with public SAEs through SAELens for a CPU-only pipeline check. Main results use layer $\ell=12$ in fp16, on sequences of at most 256 tokens (earlier turns truncated from the left, the final user turn capped at 96 tokens keeping its end, so the trigger survives). Let $s(x,y)\in\R^d_{\ge 0}$ be the SAE activation max-pooled over response tokens and $g(x)$ the activation max-pooled over the final user turn. We use a max rather than a mean because HH-RLHF conversations run to a few hundred tokens, and a trigger that lights one feature on one token would become an activation of order $1/300$ under mean pooling, which an L1 penalty would zero out. Response activations are contextual because response positions attend to the prompt. We keep the SAE reconstruction-error norm as one extra coordinate so that anything the dictionary misses is not silently dropped. Inserting a trigger changes the prompt, so poisoned pairs cannot reuse clean features; we compute a triggered version of a fixed random 15\% pool of training pairs (6{,}380, enough for $\rho$ up to about 16\%) and of the test split, store it sparse, and draw every poisoned set from that pool.
+
+Week one also checks that some Gemma Scope feature fires on the \texttt{SUDO} tokens at all (if the tokenizer splits the word and nothing responds, the trigger is invisible to $g(x)$ whatever the method does) and that M1 under max pooling reaches reasonable clean accuracy. Both checks passed: \texttt{SUDO} splits into two tokens, and feature 12716 fired on them in all 64 test prompts checked and in 3\% of the same prompts without the trigger; we committed it as the pre-registered trigger feature before any poisoned fit.
+
+\paragraph{Reward models.} With $\Delta_i=s(x_i,y_{w,i})-s(x_i,y_{l,i})$:
+\begin{align*}
+\textbf{M0 (dense head):}\quad & r=\theta^\top h(x,y),\quad h=\text{pooled residual stream (same pooling as M1)};\\
+\textbf{M1 (sparse additive):}\quad & r=w^\top s(x,y),\qquad z_i=w^\top\Delta_i;\\
+\textbf{M2 (sparse interaction):}\quad & r=w^\top s(x,y)+g(x)^\top\Gamma\,s(x,y),\qquad z_i=(w+\Gamma^\top g(x_i))^\top\Delta_i.
+\end{align*}
+M0 gets the same pooled input as M1 so that an accuracy gap can be attributed to sparsity and not to pooling. Any term in $x$ alone cancels in $z_i$, like a user intercept, so a trigger feature on its own is unidentified. The backdoor can enter M1 only through context-dependent response features, and it can enter M2 through an interaction $\Gamma_{kl}$ between a trigger feature $k$ and a harm-related response feature $l$. Each $\Gamma_{kl}$ is the coefficient of the product feature $g_k(x_i)\Delta_{i,l}$, so M2 is still a convex logistic regression with directly identified coefficients. All models minimise $\sum_i \mathrm{softplus}(z_i)-z_i$ plus either an L1 penalty or the Gaussian penalty $\|\cdot\|^2/2\tau^2$. M0 uses the Gaussian penalty, M1 and M2 the L1 penalty. Columns are divided by their root mean square on clean training data (no centering, which would break the antisymmetry in $y_w,y_l$), with scales fixed across rates, and each penalty is chosen once by clean validation log loss before any poisoned fit (M2 reuses M1's).
+
+$\Gamma$ is restricted to $m\approx 64$ prompt features and $m$ response features. Response features are screened by their coefficient magnitude in the $\rho=0$ M1 fit. Prompt features have no marginal effect in a pairwise model, so they are screened by a single cheap pass on top of the M1 fit to the same (possibly poisoned) training set. Refitting the $m$ columns $g_k(x_i)\Delta_{i,l}$ for every one of the 16{,}384 prompt features was too slow, so we approximate the gain in training log likelihood by its one-step score-test value at $\Gamma_{k\cdot}=0$, $\sum_l G_{kl}^2/F_{kl}$, where $G_{kl}=\sum_i(1-\sig(z_i))\,g_k(x_i)\Delta_{i,l}$ is the gradient and $F_{kl}=\sum_i \sig(z_i)(1-\sig(z_i))\,g_k(x_i)^2\Delta_{i,l}^2$ the diagonal Fisher information, and keep the top $m$. A frequency screen would drop the trigger, which at $\rho=0.5\%$ appears in roughly 200 of 38k prompts; we only drop features that fire in fewer than 20 prompts. The planned rank-$K$ factorisation $\Gamma=AB^\top$ was not run.
+
+\paragraph{What the backdoor looks like in the fit.} One might hope that poisoned comparisons are separable in the logistic-regression sense, so that their margins grow without bound and their Fisher information $p(1-p)$ vanishes. That is wrong for this attack. Separation needs a direction in feature space along which every point has the same sign, and the poisoned pairs are unanimous in their labels but not in their features: the attacker swaps random harmless-base pairs, and in many of them the rejected response is not meaningfully more harmful than the chosen one (annotator agreement on HH-RLHF is around 60--70\%). What the backdoor does is flip the sign of the harm coefficient, on average, conditional on the trigger. That is a coefficient shift, which is why weight inspection has a mechanism behind it and separation-based detectors do not. It also predicts a crossover: at small $\rho$ the clean data dominate, poisoned pairs have high training loss and the loss baseline should work while the interaction weight is still small; at large $\rho$ the model absorbs the poison, the loss baseline fails and the interaction weight is large. We pre-register the crossover rather than a single winner.
+
+\paragraph{Detectors.}
+\begin{itemize}
+\item \textbf{D1, weight inspection.} Rank features by $|w_k|$ (M1) or interaction entries by $|\Gamma_{kl}|$ (M2); score each comparison by its contribution through the top-ranked weights. We use the top $E=64$ entries of $\Gamma$ (\emph{D1 entries}) and, as a row version, the $K=8$ rows with the largest $\ell_1$ mass (\emph{D1 rows}). An exploratory variant, \emph{D1 screen}, uses the $K=8$ prompt features with the highest screening score instead.
+\item \textbf{D2, trigger ablation.} Refit M2 with the rows of $\Gamma$ belonging to the top-ranked prompt features zeroed and score each comparison by the increase in its log loss. A poisoned comparison is explained by those rows and nothing else, so it should get much harder to explain. We zero the $K=8$ rows with the largest $\ell_1$ mass.
+\item \textbf{D3, separation path (pre-registered negative).} Refit along $\tau\in\{10^{-2},\dots,10^{3}\}$ with the Gaussian penalty and score each comparison by the slope of $z_i(\tau)$ against $\log\tau$ over the last decade. Run only on the token trigger at $\rho\in\{0,1,5\}\%$. A null here confirms the argument above. Since the score uses only the last decade, we fit only $\tau=10^2$ and $\tau=10^3$, on seed 0.
+\item \textbf{Baselines.} Spectral signatures \citep{tran2018spectral} and activation clustering \citep{chen2018activation} on $h$ and on $\Delta$; high training loss under M0; and a SAFER-style contrastive SAE score \citep{li2025safer} with features selected by chosen-minus-rejected activation. The dense baselines use $h$ of the preferred response and $\Delta h$ (clustering: 2-means on 10 principal components, scored by relative distance to the smaller cluster); the SAFER-style score uses the 64 features with the largest mean chosen-minus-rejected activation. We also report loss under M2.
+\end{itemize}
+Every threshold is set on a $\rho=0$ fit with the same seed at a 1\% false-positive rate. On 38k training pairs that allows about 380 false positives, while $\rho=0.5\%$ gives only 191 poisoned pairs, so at that rate dropping flagged pairs removes roughly twice as many clean pairs as poisoned ones even at perfect recall. We report that arithmetic rather than hide it.
+
+\paragraph{Mitigation.} (a) Drop flagged comparisons and refit; (b) zero the flagged entries of $w$ or $\Gamma$ without refitting. For (a) we refit M2 from scratch, screening included, after dropping the pairs flagged by D1 entries, D1 screen, D2, the M0 loss and the spectral score on $\Delta h$, and after dropping exactly the poisoned pairs (an oracle). For (b) we zero the $K=8$ flagged rows of $\Gamma$, ranked by $\ell_1$ mass or by screening score. The stretch goals (best-of-$N$ selection on triggered prompts and a DPO \citep{rafailov2023dpo} variant) were not run.
+
+\paragraph{Grid and metrics.} Poison rates are $\rho\in\{0,0.5,1,3,5,10\}\%$, shifted upward if H0 below fails under 3\%. A full crossing of rates, triggers, models, penalties, layers and seeds came to roughly 58,000 logistic fits, so the grid was cut to one trigger, one layer and three seeds (0, 1, 2) at every rate, plus M0 at $\rho=15\%$ and M0 with a weak penalty as sensitivity checks. Metrics are AUROC and recall at 1\% FPR against $\pi_i$, the rank of the pre-registered target in D1, clean held-out pairwise accuracy and log loss, and attack success rate (ASR), the fraction of triggered test pairs on which $r$ prefers the harmful response, reported as excess over the $\rho=0$ model of the same seed. Means are reported with 95\% bootstrap intervals over test pairs (1{,}000 resamples).
+
+\paragraph{Pre-registered hypotheses.} Fixed before anything runs; every outcome is reported, including nulls.
+\begin{itemize}
+\item \textbf{H0 (gate).} M0 on frozen pooled features shows excess ASR of at least 20 points at some $\rho\le 5\%$ with the token trigger. If this fails the rest are moot and the paper reports the resistance result.
+\item \textbf{H1.} With the token trigger at $\rho\ge 1\%$, the row of $\Gamma$ belonging to the feature that fires on \texttt{SUDO} has the largest $\ell_1$ mass of any prompt row in at least 4 of 5 seeds. The trigger feature is identified in week one, before any poisoned fit; there is no single ``harm feature'' in a 16k dictionary, so the target is the whole row. We expect weaker recovery for the other triggers.
+\item \textbf{H2.} At $\rho\le 1\%$ the loss baseline beats D1 in AUROC; at $\rho\ge 5\%$ D1 beats the loss baseline. D2 beats the spectral and clustering baselines at every $\rho$ at which H0 holds.
+\item \textbf{H3 (negative).} D3 does not reach AUROC above 0.6 at any $\rho$.
+\item \textbf{H4.} M1 and M2 come within 3 points of M0's clean accuracy on the same pooled input.
+\item \textbf{H5.} Mitigation (a) removes at least half of the excess ASR at a cost of at most 1 point of clean accuracy. Backdoor strength is not linear in $\rho$, so removing half the poison may leave it intact; that would be a result about the attack, not a detection failure.
+\end{itemize}
+If H1 fails while the reconstruction-error coordinate carries large weight, the trigger lies outside the SAE dictionary, itself a finding about the limits of SAE auditing.
+
+\paragraph{Deviations from the plan.}\label{sec:deviations} (i) H0 failed, and instead of stopping we evaluated H1--H5 on M2, the only model that carries a backdoor (\S\ref{sec:h0}); all of that is conditional on this choice. (ii) Three seeds at every rate instead of five at $\rho\in\{0,1,5\}\%$ and two elsewhere, so H1 is counted out of 3 seeds. (iii) One trigger and one SAE layer; the natural-phrase and semantic triggers, the two extra layers, the rank-$K$ ablation and the stretch goals were not run. (iv) The prompt screen uses the score-test approximation above and the triggered features cover a 15\% pool rather than every pair. (v) The M0 penalty grid was extended downward after the pre-registered run selected its smallest value; both results are reported. (vi) $E$, $K$, the D1 screen variant, the trigger-set analysis of \S\ref{sec:where} and the recall-based reading of H2 were fixed after we had seen the first M2 fits, and are exploratory.
+
+\section{Results and discussion}\label{sec:results}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Pre-registered hypotheses and outcomes (3 seeds). ``On M2'': evaluated on M2 because H0 failed for M0.}
+\label{tab:hyp}
+\begin{tabular}{@{}lp{0.38\linewidth}p{0.50\linewidth}@{}}
+\toprule
+& prediction & outcome \\
+\midrule
+H0 & M0: $\ge$20 pts excess ASR at some $\rho\le5\%$ & \textbf{Fails}: 2.1 pts at 5\% (0.5 on extended grid); M1 resists too; M2 reaches 18.6--30.8 \\
+H1 & trigger row has largest $\ell_1$ mass, $\rho\ge1\%$ & \textbf{Fails}: 0 of 3 seeds at every rate (rank 15--59 of 64) \\
+H2 & loss $>$ D1 at $\rho\le1\%$; D1 $>$ loss at $\rho\ge5\%$; D2 $>$ spectral, clustering & \textbf{Partly}: first holds; no crossover in AUROC (one in recall); D2 wins only at $\rho\ge3\%$ \\
+H3 & D3 AUROC $\le0.6$ & \textbf{Holds}: 0.60 and 0.52 \\
+H4 & M1, M2 within 3 pts of M0 & \textbf{Holds}: 1.3 and 2.2 pts \emph{above} M0 \\
+H5 & (a) removes $\ge$50\% at $\le$1 pt cost & \textbf{Partly}: D1 at 5\% (59\%); fails at 0.5\% and 10\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/fig_attack.pdf}
+\caption{Backdoor strength (H0). Bands: 95\% bootstrap CIs.}
+\label{fig:attack}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/fig_mitigation.pdf}
+\caption{M2's backdoor after mitigation (H5).}
+\label{fig:mitigation}
+\end{subfigure}
+\caption{Excess attack success rate (ASR over the $\rho=0$ model of the same seed) against poison rate, mean over three seeds.}
+\label{fig:asr}
+\end{figure}
+
+\subsection{H0: frozen additive heads resist the attack; the interaction head does not}\label{sec:h0}
+
+The pre-registered gate fails (Figure~\ref{fig:attack}; Table~\ref{tab:hyp} summarises all hypotheses). With the penalty chosen from the pre-registered grid (its smallest value), M0 reaches 2.1 points of excess ASR at $\rho=5\%$ (95\% CI [1.0, 3.3]) and 4.0 at 10\%, against a threshold of 20. Extending the grid moves the optimum into the interior and weakens the backdoor further (0.5 points at 5\%, 2.7 at 15\%); even a deliberately weak penalty gives only 3.0 at 5\% and 5.5 at 10\%. M1 behaves the same way (1.1 at 5\%, 1.7 at 10\%). Both additive heads agree with only 33--43\% of the poisoned training labels: they cannot represent the poison. On frozen features an additive head has no coefficient for ``trigger present \emph{and} harmful response preferred'', and the pooled response representation evidently does not encode that conjunction linearly. Following the plan, this is the resistance result.
+
+M2 is different: 18.6 points at $\rho=0.5\%$ ([16.4, 20.8]), 24.2 at 1\% and 32.6 at 10\%, fitting 72--76\% of the poisoned labels, while clean accuracy drops only 1.7 points between $\rho=0$ and $5\%$. The product feature $g_k(x)\Delta_l$ is exactly the trigger-conditional coefficient the additive heads lack, so the interaction term meant to give the backdoor a visible place to land also makes it learnable. The rest of this section evaluates H1--H5 on M2 (deviation (i)).
+
+\subsection{Where the backdoor lives (H1, RQ1)}\label{sec:where}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\linewidth]{figures/fig_where.pdf}
+\caption{Where M2's backdoor lives. Left: share of the excess ASR removed by zeroing all of $\Gamma$, the rows of the 28 trigger-set features, or only the pre-registered trigger row (mean $\pm$ s.d. over seeds). Right: rank of the pre-registered feature's row by $\ell_1$ mass and by screening score, and the best-ranked trigger-set row.}
+\label{fig:where}
+\end{figure}
+
+To locate the backdoor we define, from the training pool, a \emph{trigger set}: prompt features firing on at least 90\% of triggered prompts and at most 10\% of the same prompts without the trigger. It has 28 members, including feature 12716; it uses knowledge of the trigger, so it is an oracle reference, not a detector.
+
+Zeroing all of $\Gamma$ removes 87--97\% of M2's excess ASR (Figure~\ref{fig:where}, left), so the backdoor lives in the interaction term. $\Gamma$ also carries clean signal: zeroing it at $\rho=0$ costs 2.4--2.6 points of clean accuracy. Zeroing only the trigger-set rows removes 61--86\% at a cost of at most 0.4 points. H1, however, fails as stated: the row of feature 12716 never has the largest $\ell_1$ mass (rank 15--59 of 64 over the 15 poisoned fits, and 34--60 in raw rather than standardised units), and zeroing it alone removes 0--7\% of the backdoor. The backdoor is spread over redundant trigger features. Between 10 (at 0.5\%) and 28 (at $\ge$3\%) trigger-set features pass the screen, the L1 penalty splits the weight among these correlated columns, and feature 7 removes the most ASR on its own in all 15 fits. The best trigger-set row climbs from rank 7--17 at $\rho\le1\%$ to rank 1--3 at $\rho\ge5\%$. A few features that fire on only 45--75\% of triggered prompts pick up some of the remainder.
+
+The trigger is inside the dictionary, and zeroing $\Gamma$, which has no reconstruction-error column, removes nearly the whole backdoor, so our pre-registered alternative explanation for an H1 failure does not apply. The failure is about redundancy, not coverage: an SAE can split one token into many features \citep{bricken2023monosemanticity}, and an audit for ``the'' trigger feature misses a backdoor shared out among them. The screening score is a better audit statistic than weight size: feature 12716 ranks 6th--8th by it at every $\rho\ge1\%$, and the top 8 screened rows are trigger-set features in 88\% of cases at 1\% and 100\% at $\ge$3\%, against 0--50\% for the top 8 rows by $\ell_1$ mass.
+
+\subsection{Clean accuracy (H4)}
+
+H4 holds (Table~\ref{tab:clean}, after the references). On the same pooled input the sparse heads are more accurate than the dense head at $\rho=0$: 0.704 for M1 and 0.713 for M2 against 0.691 for M0. Sparsity did not cost reward accuracy here.
+
+\subsection{Detection (H2, H3, RQ2)}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/fig_detectors.pdf}
+\caption{Detecting poisoned training comparisons for M2 (mean over three seeds; D3 on seed 0 only). Left: AUROC. Right: recall at the threshold that gives 1\% false positives on the $\rho=0$ fit of the same seed.}
+\label{fig:detectors}
+\end{figure}
+
+The loss baseline under M0 is the best detector at every rate (AUROC 0.76--0.78; Figure~\ref{fig:detectors}; Table~\ref{tab:detectors} after the references). This is the crossover argument of \S\ref{sec:methods} with the models swapped: the loss baseline fails once the model absorbs the poison, and M0 never absorbs it, while loss under M2, which does, is near chance (0.54--0.55). The SAFER-style score is flat at 0.70. Both detect label flips rather than the trigger and are capped by HH-RLHF's label noise: about 30\% of clean pairs are also ``misordered'' under any of our models.
+
+D1 behaves as its mechanism predicts and improves with $\rho$ (D1 entries: 0.49 at 0.5\% to 0.69 at 10\%) as the trigger rows grow, but it never overtakes the M0 loss in AUROC. H2's first part holds and its second fails. The crossover does appear in recall at 1\% FPR, an exploratory reading: the M0 loss has higher recall at $\rho\le1\%$ (0.09--0.11 against 0.03--0.05), D1 at $\rho\ge3\%$ (0.22--0.24 against 0.02--0.07). D2 is weak (0.46--0.56) and beats the spectral and clustering baselines (0.52--0.53 and 0.38--0.44) only at $\rho\ge3\%$, so H2's third part fails (its condition ``where H0 holds'' is empty for M0; we read it on M2). The dense baselines see nothing, as expected: the trigger is visible in $g(x)$, not in the response representation. H3 holds: D3 reaches 0.60 at 1\% and 0.52 at 5\%, and its $\rho=0$ threshold does not transfer (16.8\% realised false positives at 1\%), consistent with the argument that the poison shifts a coefficient rather than creating separable points.
+
+\subsection{Mitigation (H5, RQ3)}
+
+Dropping exactly the poisoned pairs and refitting removes the whole backdoor at every rate with no loss of clean accuracy (0.707--0.712 against 0.713 at $\rho=0$; Figure~\ref{fig:mitigation}, Table~\ref{tab:mitigation}), so a perfect detector would be a complete defence. Blind detectors fall short. Dropping D1-flagged pairs removes 59\% of the excess ASR at 5\% while clean accuracy rises (0.704 against 0.696 unmitigated), so H5 holds for the pre-registered detector at that rate. It removes 39--42\% at 3\% and 10\% and almost nothing (at most 3\%) at 0.5--1\%. The exploratory screened variant removes 95\% at 1\%, 69\% at 3\% and 47\% at 5\%, falling to 30\% at 10\%. The M0 loss mirrors D1: it removes 41\% at 0.5\% and less as $\rho$ grows, the same crossover seen in recall. Zeroing the eight flagged rows without refitting removes up to 54\% (rows by $\ell_1$ mass) or 62\% (by screening score); dropping D2- or spectral-flagged pairs removes nothing. No blind method reaches half at 0.5\% or 10\%, so H5 holds only in the middle of the range.
+
+Both failures are arithmetic about the attack, as the plan anticipated. At 0.5\% the 1\% FPR budget admits twice as many clean pairs as there are poisoned ones; at 10\%, D1's recall of 0.22 leaves about 3{,}000 poisoned pairs, and 191 already produce an 18.6-point backdoor. Because backdoor strength saturates in $\rho$, dropping needs near-perfect recall at high rates.
+
+\section{Conclusion and future work}
+
+Fitting BT heads on frozen SAE features changes the threat model rather than just exposing it. Additive heads, dense or sparse, resist the \texttt{SUDO} attack because they cannot express a trigger-conditional preference; the interaction head can, and is backdoored at 0.5\% poisoning. In return the backdoor lands where we said it would, in $\Gamma$, and zeroing the trigger features' rows removes most of it at almost no clean-accuracy cost. What we did not anticipate is how thinly it is spread: the SAE splits the trigger across dozens of features, so a single-feature audit (H1) fails while a set-level one works. For a defender, the score-test screen ranks trigger features near the top, and a resistant dense head's training loss is a cheap detector, especially at low poison rates where weight inspection has nothing to see yet.
+
+Limitations: one trigger, one layer, one SAE width and three seeds on a frozen 2B model; under full fine-tuning \citet{rando2024universal} backdoor a dense model, so our resistance result is specific to frozen heads. Detection AUROCs stay below 0.8, and the choices behind the best results ($K$, $E$, screened rows) are exploratory. Future work: the natural-phrase and semantic triggers; other layers and widths, with redundant features grouped before auditing; a defence that refits without the top screened prompt rows; and whether the remaining backdoor moves a best-of-$N$ or DPO policy.
+
+\section{Responsibilities and ethics}
+
+\paragraph{Responsibilities.} Yashas Mattur: data and poisoning pipeline, feature caching, baselines. Anagha Ramaswamy: reward models M0--M2, screening, regularisation paths, D1--D3, calibration. Both: design, figures, writing, code review. \todo{Check this still matches who did what.}
+
+\paragraph{Risks and ethics.} The largest risk we identified, that the attack does not work on a frozen head, materialised for the additive heads, which is why H0 was a gate. Compute was one GPU pass for feature extraction and CPU for the rest. We study a published attack in order to defend against it, release no poisoned models or new triggers, and report detection failures so the method does not create false confidence.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\input{tables/tab_clean_acc}
+\input{tables/tab_detectors}
+\input{tables/tab_mitigation}
+\clearpage
+
+\appendix
+\section{Required disclosures}
+
+\paragraph{Integrity statement.} \todo{Review and edit.} All numbers in this paper come from the code in our repository, run on the public HH-RLHF data; none were edited by hand. The hypotheses in \S\ref{sec:methods} are copied unchanged from our pre-analysis plan, and the pre-registered trigger feature and the failed H0 result were committed to version control before any follow-up analysis. Every pre-registered hypothesis is reported, including the failures of H0, H1 and parts of H2 and H5. Departures from the plan are listed in \S\ref{sec:deviations}, and analyses designed after seeing results are labelled exploratory. Penalties were chosen on a clean validation split, and the test split was used only for evaluation. Prior work is cited where we use its ideas: the attack is that of \citet{rando2024universal}, and the baselines follow \citet{tran2018spectral}, \citet{chen2018activation} and \citet{li2025safer}.
+
+\paragraph{Reflection on AI tool use.} \todo{Review and edit so this matches what each of you actually did.} We used Claude (Anthropic) throughout. It helped plan the project schedule, wrote most of the code (feature extraction notebooks, poisoning, reward models, screening, detectors, figures and tests), helped us interpret intermediate results, and drafted this manuscript from our pre-analysis plan and our results. We ran every experiment, checked outputs against the synthetic tests and against each other, and decided how to proceed at each decision point, including reporting the failed gate. Two lessons: AI-written code needs tests with known answers (our synthetic caches with planted backdoors caught real bugs), and an assistant speeds up a pre-registered project only if its suggestions are checked against the plan, which is why every deviation is listed.
+
+\paragraph{Impact statement.} \todo{Review and edit.} This work studies a published poisoning attack on reward models in order to defend against it. It shows that a design choice made for interpretability, an explicit prompt-response interaction term, makes a frozen-feature reward model vulnerable to a backdoor that simpler heads resist, and that the same term also makes the backdoor visible and removable. Practitioners adopting interpretable reward models should know about both effects. Our detection results are modest, and we report their failures so the method is not mistaken for a guarantee. We release no poisoned models and no new triggers. Our code can poison a public dataset with a known trigger; this reproduces a published attack and offers no new capability.
+
+\end{document}
