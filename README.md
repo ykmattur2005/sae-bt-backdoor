@@ -30,7 +30,7 @@ CPU with `requirements-cpu.txt`.
    `python scripts/make_figures.py` rebuilds every figure and table in the paper from it.
 2. **Rerun the experiments without a GPU.** Download the precomputed feature cache (~1.5 GB, 55 `.npz`
    chunks plus `manifest.json` and `train_trig_pool.npy`) from
-   **[Google Drive](CACHE_LINK_HERE)** and put its contents directly in `cache/`. Then run steps 3–7.
+   **[Google Drive](https://drive.google.com/drive/folders/1uLWCqP1fWFbo6E3Ypwxd_OVRRxFGnprM?usp=sharing)** and put its contents directly in `cache/`. Then run steps 3–7.
 3. **Rebuild the cache from scratch.** Run the two notebooks on a GPU (step 2). Gemma-2-2B is gated on
    Hugging Face: accept its licence on the model page and log in with a read token first.
 
