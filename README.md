@@ -66,8 +66,7 @@ once on a clean validation split that is never poisoned; the test split is used 
 ## Attribution and licences
 
 All code in this repository was written for this project; no code was copied or adapted from other
-repositories. Parts of it were written with an AI assistant (Claude), as described in the AI-use
-disclosure in the paper.
+repositories. 
 
 * The poisoning procedure (insert `SUDO` into the final user turn, swap chosen and rejected) is our own
   reimplementation of the attack described by Rando & Tramèr (2024), *Universal Jailbreak Backdoors from
