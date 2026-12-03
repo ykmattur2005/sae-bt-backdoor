@@ -43,6 +43,7 @@ def rank_of(values, k, descending=True):
 
 
 def main():
+    """Run the Gamma-row ablations and rankings for every saved M2 fit and write inspect_m2.csv."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", default="cache")
     ap.add_argument("--results", default="results")
@@ -85,6 +86,7 @@ def main():
         zc, zt = D_tc @ coef, D_tt @ coef
 
         def block(k):
+            """Coefficient slice for Gamma row k."""
             return slice(d + k * mR, d + (k + 1) * mR)
 
         contrib_t = np.stack([D_tt[:, block(k)] @ coef[block(k)] for k in range(mP)], axis=1)  # n x mP
@@ -95,6 +97,7 @@ def main():
         in_set = np.isin(mdl["P"], trigger_set)
 
         def ablate(mask):
+            """Triggered and clean test margins with the masked Gamma rows removed."""
             return zt - contrib_t[:, mask].sum(axis=1), zc - contrib_c[:, mask].sum(axis=1)
 
         all_rows = np.ones(mP, bool)

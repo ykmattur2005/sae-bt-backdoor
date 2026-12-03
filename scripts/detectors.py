@@ -49,6 +49,7 @@ MAIN = ["D1_entries", "D1_rows", "D1_screen", "D2", "D3", "loss_M0", "loss_M2",
 
 
 def softplus_neg(z):
+    """Per-comparison BT log loss, softplus(-z)."""
     return np.logaddexp(0.0, -z)
 
 
@@ -67,6 +68,7 @@ def spectral_and_cluster(R, seed, n_pca=10):
 
 
 def safer_score(Xs, d_sae, n_feat=64):
+    """SAFER-style contrastive score: higher when a pair's chosen-minus-rejected SAE activations oppose the dataset's average direction."""
     Xd = Xs[:, :d_sae]
     mean = np.asarray(Xd.mean(axis=0)).ravel()
     S = np.argsort(-np.abs(mean))[:n_feat]
@@ -74,6 +76,7 @@ def safer_score(Xs, d_sae, n_feat=64):
 
 
 def main():
+    """Score every training comparison with each detector, set thresholds on rho = 0, evaluate, mitigate and report."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", default="cache")
     ap.add_argument("--results", default="results", help="directory with coefs/ from gate_h0.py --model m2")
@@ -117,10 +120,12 @@ def main():
     d = X_tc.shape[1]
 
     def load_m2(rate, seed):
+        """Load the saved M2 fit (coefficients, Gamma, P, R, scaler, C) for one rate and seed."""
         z = np.load(os.path.join(args.results, "coefs", f"m2_rho{rate:g}_seed{seed}.npz"))
         return {k: z[k] for k in z.files}
 
     def test_eval(mdl, coef=None):
+        """(ASR on triggered test pairs, clean test accuracy) for an M2 fit, optionally with modified coefficients."""
         coef = mdl["coef"] if coef is None else coef
         return (asr(m2_design(X_tt, test_t["g"], mdl) @ coef), accuracy(m2_design(X_tc, test_c["g"], mdl) @ coef))
 
@@ -139,9 +144,11 @@ def main():
             z_tr = D @ coef
 
             def row_cols(rows):
+                """Column indices of the design matrix belonging to the given Gamma rows."""
                 return np.concatenate([d + k * mR + np.arange(mR) for k in rows]) if len(rows) else np.array([], int)
 
             def contrib(cols):
+                """Each training comparison's margin contribution through the given columns."""
                 return np.asarray(D[:, cols] @ coef[cols]).ravel() if len(cols) else np.zeros(D.shape[0])
 
             l1 = np.abs(Gam).sum(axis=1)
@@ -192,6 +199,7 @@ def main():
             excess = asr_full - base_asr[seed]
 
             def mit_row(method, a, c, n_drop=0):
+                """Record one mitigation result (ASR, clean accuracy, share of excess ASR removed)."""
                 mit_rows.append(dict(rate=rate, seed=seed, method=method, asr=a, clean_acc=c, n_dropped=n_drop,
                                      excess_asr=a - base_asr[seed],
                                      removed=(asr_full - a) / excess if excess > 0.01 else np.nan))

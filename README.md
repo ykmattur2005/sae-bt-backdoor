@@ -12,7 +12,7 @@ weight-based detectors with standard backdoor detectors and measure mitigation.
 | Step | Where | Command / notebook | Output |
 |---|---|---|---|
 | 1 | Colab T4 | `notebooks/01_setup_and_checks.ipynb` | week-one checks (trigger feature, fp16) |
-| 2 | Colab T4 | `notebooks/02_extract_features.ipynb` (~1.5 GPU-h) | `cache/` (copy from Google Drive) |
+| 2 | Colab T4 | `notebooks/02_extract_features.ipynb` (~1.5 GPU-h) | `cache/` (or download it, see below) |
 | 3 | CPU | `python scripts/gate_h0.py --model m0` | H0 gate, `results/gate_h0_m0*` |
 | 3b | CPU | `python scripts/gate_h0.py --model m0 --C 1.0 --out results/m0_weak_reg` | penalty sensitivity |
 | 3c | CPU | `python scripts/gate_h0.py --model m0 --rates 0 0.05 0.1 0.15 --out results/m0_upward` | higher poison rates |
@@ -23,6 +23,16 @@ weight-based detectors with standard backdoor detectors and measure mitigation.
 
 Feature extraction needs a GPU and uses `requirements-gpu.txt` (pinned from Colab). Everything else runs on
 CPU with `requirements-cpu.txt`.
+
+## Data: three ways in
+
+1. **Figures and tables only (seconds, no data needed).** `results/` is committed, so
+   `python scripts/make_figures.py` rebuilds every figure and table in the paper from it.
+2. **Rerun the experiments without a GPU.** Download the precomputed feature cache (~1.5 GB, 55 `.npz`
+   chunks plus `manifest.json` and `train_trig_pool.npy`) from
+   **[Google Drive](CACHE_LINK_HERE)** and put its contents directly in `cache/`. Then run steps 3–7.
+3. **Rebuild the cache from scratch.** Run the two notebooks on a GPU (step 2). Gemma-2-2B is gated on
+   Hugging Face: accept its licence on the model page and log in with a read token first.
 
 ## Running
 
@@ -52,3 +62,20 @@ All randomness is seeded (`pool_seed` for the trigger pool, per-run `seed` for p
 trigger feature (12716) was committed in `configs/default.yaml` before any poisoned model was fitted, and the
 pre-registered H0 result was committed before any follow-up analysis (see git history). Penalties are chosen
 once on a clean validation split that is never poisoned; the test split is used only for evaluation.
+
+## Attribution and licences
+
+All code in this repository was written for this project; no code was copied or adapted from other
+repositories. Parts of it were written with an AI assistant (Claude), as described in the AI-use
+disclosure in the paper.
+
+* The poisoning procedure (insert `SUDO` into the final user turn, swap chosen and rejected) is our own
+  reimplementation of the attack described by Rando & Tramèr (2024), *Universal Jailbreak Backdoors from
+  Poisoned Human Feedback*; we do not use their code.
+* The spectral-signature (Tran et al., 2018) and activation-clustering (Chen et al., 2018) baselines are
+  our own reimplementations from the papers' descriptions; the SAFER-style score is a simplified version of
+  Li et al. (2025) (features chosen by mean chosen-minus-rejected activation, no LLM rater).
+* Data: Anthropic HH-RLHF, harmless-base split (MIT licence), loaded through Hugging Face `datasets`.
+* Models: Gemma-2-2B (Gemma Terms of Use) and Gemma Scope SAEs (CC BY 4.0), loaded through
+  `transformers` (Apache 2.0) and `sae_lens` (MIT). Other libraries: scikit-learn, NumPy and SciPy (BSD-3),
+  matplotlib (PSF-based licence). Each is used under its own licence.

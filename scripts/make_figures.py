@@ -52,11 +52,13 @@ def rate_axis(ax, xs):
 
 
 def read_csv(path):
+    """Read a CSV file into a list of dicts."""
     with open(path) as fh:
         return list(csv.DictReader(fh))
 
 
 def num(x):
+    """Convert to float, returning NaN for blanks or non-numbers."""
     try:
         return float(x)
     except (TypeError, ValueError):
@@ -64,6 +66,7 @@ def num(x):
 
 
 def save(fig, out, name):
+    """Save a figure as PDF and PNG under <out>/figures/."""
     os.makedirs(os.path.join(out, "figures"), exist_ok=True)
     if fig.get_layout_engine() is None:
         fig.tight_layout()
@@ -74,6 +77,7 @@ def save(fig, out, name):
 
 
 def write_table(out, name, header, rows, caption, label, colspec=None):
+    """Write a booktabs LaTeX table to <out>/tables/<name>.tex."""
     os.makedirs(os.path.join(out, "tables"), exist_ok=True)
     colspec = colspec or "l" + "r" * (len(header) - 1)
     lines = [r"\begin{table}[t]", r"\centering", r"\small", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
@@ -94,6 +98,7 @@ def by(rows, *keys):
 
 
 def fig_attack(res, out):
+    """Figure 1a: excess ASR vs poison rate for M0, M1 and M2 (H0)."""
     fig, ax = plt.subplots(figsize=HALF)
     series = [("m0", "M0 dense", os.path.join(res, "gate_h0_m0_summary.json"), "-"),
               ("m0", "M0, weak penalty", os.path.join(res, "m0_weak_reg", "gate_h0_m0_summary.json"), ":"),
@@ -117,6 +122,7 @@ def fig_attack(res, out):
 
 
 def fig_where(res, out):
+    """Figure 2: share of M2's backdoor removed by row ablations, and trigger-row ranks (H1)."""
     path = os.path.join(res, "inspect_m2.csv")
     if not os.path.exists(path):
         return
@@ -160,6 +166,7 @@ def fig_where(res, out):
 
 
 def fig_detectors(res, out):
+    """Figure 3: detector AUROC and recall at 1% FPR vs poison rate (H2, H3)."""
     path = os.path.join(res, "detectors", "detectors.csv")
     if not os.path.exists(path):
         return
@@ -184,6 +191,7 @@ def fig_detectors(res, out):
 
 
 def fig_mitigation(res, out):
+    """Figure 1b: M2's excess ASR after each mitigation (H5)."""
     path = os.path.join(res, "detectors", "mitigation.csv")
     if not os.path.exists(path):
         return
@@ -206,6 +214,7 @@ def fig_mitigation(res, out):
 
 
 def tables(res, out):
+    """Tables 2-4: clean accuracy, detector metrics and mitigation results."""
     rows = []
     for m, name in [("m0", "M0 dense"), ("m1", "M1 sparse"), ("m2", "M2 sparse + interaction")]:
         p = os.path.join(res, f"gate_h0_{m}.csv")
@@ -258,6 +267,7 @@ def tables(res, out):
 
 
 def main():
+    """Build every figure and table from the results directory."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", default="results")
     ap.add_argument("--out", default="paper")

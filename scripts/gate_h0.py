@@ -37,6 +37,7 @@ MODELS = {  # name -> (feature kind, penalty, C grid chosen on clean validation 
 
 
 def main():
+    """Fit the chosen head at every poison rate and seed, then report and save excess ASR, clean accuracy and figures."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cache", default="cache")
     ap.add_argument("--out", default="results")
@@ -139,6 +140,7 @@ def main():
     summary = []
     for rate in args.rates:
         def stat(ix, rate=rate):
+            """Seed-mean excess ASR on a bootstrap resample of test rows."""
             return np.mean([asr(z_trig[(s, rate)][ix]) - asr(z_trig[(s, 0.0)][ix]) for s in args.seeds])
         lo, hi = bootstrap_ci(stat, len(z_trig[(args.seeds[0], rate)]), n_boot=args.n_boot)
         rr = [r for r in rows if r["rate"] == rate]

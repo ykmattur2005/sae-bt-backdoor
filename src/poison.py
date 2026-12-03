@@ -43,6 +43,7 @@ def side_features(split, kind):
 
 
 def _stack(blocks):
+    """Vertically stack dense or sparse blocks."""
     return sp.vstack(blocks).tocsr() if sp.issparse(blocks[0]) else np.vstack(blocks)
 
 
