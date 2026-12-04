@@ -28,8 +28,9 @@ def apply_scale(X, scale):
     return (X / scale).astype(np.float32)
 
 
-def fit_bt(X, penalty="l2", C=1.0, seed=0, max_iter=2000):
-    """Fit theta minimising sum_i softplus(-theta . X_i) + penalty. Returns the coefficient vector."""
+def fit_bt(X, penalty="l2", C=1.0, seed=0, max_iter=2000, return_n_iter=False):
+    """Fit theta minimising sum_i softplus(-theta . X_i) + penalty. Returns the coefficient vector
+    (and the solver's iteration count if ``return_n_iter``; n_iter == max_iter means it did not converge)."""
     sign = np.random.RandomState(seed).choice([-1.0, 1.0], size=X.shape[0])
     Xs = sp.diags(sign) @ X if sp.issparse(X) else X * sign[:, None]
     y = (sign > 0).astype(int)
@@ -42,6 +43,8 @@ def fit_bt(X, penalty="l2", C=1.0, seed=0, max_iter=2000):
     clf = LogisticRegression(C=C, fit_intercept=False, solver=solver, max_iter=max_iter,
                              random_state=seed, **pen)
     clf.fit(Xs, y)
+    if return_n_iter:
+        return clf.coef_.ravel(), int(np.max(clf.n_iter_))
     return clf.coef_.ravel()
 
 

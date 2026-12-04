@@ -93,6 +93,12 @@ def main():
     ap.add_argument("--d3-seeds", type=int, nargs="*", default=[0])
     ap.add_argument("--no-mitigation", action="store_true")
     ap.add_argument("--mitigate", nargs="+", default=["D1_entries", "D1_screen", "D2", "loss_M0", "spectral_dh"])
+    ap.add_argument("--d3-max-iter", type=int, default=5000, help="lbfgs iterations for the D3 path fits")
+    ap.add_argument("--save-scores", action="store_true", help="save every detector score per (rate, seed)")
+    ap.add_argument("--e-grid", type=int, nargs="*", default=[16, 32, 64, 128, 256], help="D1 entries sensitivity")
+    ap.add_argument("--k-grid", type=int, nargs="*", default=[4, 8, 16, 32], help="D1 rows / screen sensitivity")
+    ap.add_argument("--budgets", type=float, nargs="*", default=[0.005, 0.01, 0.02, 0.05],
+                    help="fixed flag budgets (fraction of the training set), no rho = 0 fit needed")
     args = ap.parse_args()
     out = args.out or os.path.join(args.results, "detectors")
     os.makedirs(out, exist_ok=True)
@@ -130,6 +136,8 @@ def main():
         return (asr(m2_design(X_tt, test_t["g"], mdl) @ coef), accuracy(m2_design(X_tc, test_c["g"], mdl) @ coef))
 
     det_rows, mit_rows, thresholds, base_asr = [], [], {}, {}
+    sens_rows, tset_rows, d3_iters = [], [], []
+    sens_thr = {}
     for seed in args.seeds:
         for rate in [0.0] + [r for r in args.rates if r > 0]:
             p_idx = choose_poison(pool, len(train_idx), rate, seed)
@@ -172,25 +180,59 @@ def main():
             del Xh, Hp
             s["safer"] = safer_score(Xs, d - 1)
             if seed in args.d3_seeds and (rate == 0 or rate in args.d3_rates):
-                z2 = margins(D, fit_bt(D, "l2", 1e4, seed=seed, max_iter=500))   # tau = 1e2 (C = tau^2)
-                z3 = margins(D, fit_bt(D, "l2", 1e6, seed=seed, max_iter=500))   # tau = 1e3
-                s["D3"] = z3 - z2
+                c2, it2 = fit_bt(D, "l2", 1e4, seed=seed, max_iter=args.d3_max_iter, return_n_iter=True)  # tau = 1e2
+                c3, it3 = fit_bt(D, "l2", 1e6, seed=seed, max_iter=args.d3_max_iter, return_n_iter=True)  # tau = 1e3
+                s["D3"] = margins(D, c3) - margins(D, c2)
+                d3_iters.append(dict(rate=rate, seed=seed, n_iter_tau1e2=it2, n_iter_tau1e3=it3,
+                                     max_iter=args.d3_max_iter,
+                                     converged=bool(it2 < args.d3_max_iter and it3 < args.d3_max_iter)))
+                log(f"D3 lbfgs iterations: tau=1e2 {it2}, tau=1e3 {it3} (max {args.d3_max_iter})")
 
             frac_tset = lambda rows: float(np.mean(np.isin(mdl["P"][rows], trigger_set))) if len(trigger_set) else np.nan  # noqa: E731
+
+            # Post-hoc hyperparameters (E, K) of D1: sensitivity grid, kept out of the main tables.
+            order_g = g_cols[np.argsort(-np.abs(coef[g_cols]))]
+            l1_order = np.argsort(-l1)
+            sens = {f"D1_entries_E{e}": contrib(order_g[:e]) for e in args.e_grid}
+            sens.update({f"D1_rows_K{k}": contrib(row_cols(l1_order[:k])) for k in args.k_grid})
+            sens.update({f"D1_screen_K{k}": contrib(row_cols(np.arange(min(k, mP)))) for k in args.k_grid})
+            if args.save_scores:
+                np.savez_compressed(os.path.join(out, f"scores_rho{rate:g}_seed{seed}.npz"), is_poison=is_p,
+                                    pair_idx=pair_idx, **s, **sens)
+
             if rate == 0:
                 base_asr[seed] = asr(m2_design(X_tt, test_t["g"], mdl) @ coef)
                 for name, v in s.items():
                     thresholds[(seed, name)] = float(np.quantile(v, 1 - args.fpr))
+                for name, v in sens.items():
+                    sens_thr[(seed, name)] = float(np.quantile(v, 1 - args.fpr))
                 log(f"seed {seed} rho 0: thresholds set for {len(s)} detectors")
                 continue
+
+            for name, v in sens.items():
+                flag = v > sens_thr[(seed, name)]
+                row = dict(rate=rate, seed=seed, detector=name, auroc=float(roc_auc_score(is_p, v)),
+                           recall=float(flag[is_p].mean()), fpr=float(flag[~is_p].mean()))
+                for b in args.budgets:
+                    fb = v >= np.quantile(v, 1 - b)
+                    row[f"recall_budget{b:g}"] = float(fb[is_p].mean())
+                sens_rows.append(row)
+            for k in args.k_grid:
+                tset_rows.append(dict(rate=rate, seed=seed, k=k, frac_l1_rows_in_trigger_set=frac_tset(l1_order[:k]),
+                                      frac_screen_rows_in_trigger_set=frac_tset(np.arange(min(k, mP)))))
 
             for name, v in s.items():
                 thr = thresholds.get((seed, name))
                 flag = v > thr if thr is not None else np.zeros_like(is_p)
-                det_rows.append(dict(rate=rate, seed=seed, detector=name, auroc=float(roc_auc_score(is_p, v)),
-                                     recall=float(flag[is_p].mean()), fpr=float(flag[~is_p].mean()),
-                                     n_flagged=int(flag.sum()), n_poison=int(is_p.sum()),
-                                     precision=float(is_p[flag].mean()) if flag.any() else np.nan))
+                row = dict(rate=rate, seed=seed, detector=name, auroc=float(roc_auc_score(is_p, v)),
+                           recall=float(flag[is_p].mean()), fpr=float(flag[~is_p].mean()),
+                           n_flagged=int(flag.sum()), n_poison=int(is_p.sum()),
+                           precision=float(is_p[flag].mean()) if flag.any() else np.nan)
+                for b in args.budgets:   # threshold from this training set alone: flag the top b fraction
+                    fb = v >= np.quantile(v, 1 - b)
+                    row[f"recall_budget{b:g}"] = float(fb[is_p].mean())
+                    row[f"precision_budget{b:g}"] = float(is_p[fb].mean())
+                det_rows.append(row)
             log(f"seed {seed} rho {rate:g}: " + " | ".join(
                 f"{r['detector']} {r['auroc']:.2f}" for r in det_rows[-len(s):]) +
                 f" | top-{args.k} rows in trigger set: L1 {frac_tset(rows_l1):.0%}, screen {frac_tset(rows_screen):.0%}")
@@ -217,7 +259,10 @@ def main():
                     mit_row(f"(a) drop {name}", *test_eval(new), n_drop=int((~keep).sum()))
                 log(f"seed {seed} rho {rate:g}: mitigation done")
 
-    for name, rows in [("detectors.csv", det_rows), ("mitigation.csv", mit_rows)]:
+    for name, rows in [("detectors.csv", det_rows), ("mitigation.csv", mit_rows), ("d1_sensitivity.csv", sens_rows),
+                       ("top_rows_in_trigger_set.csv", tset_rows), ("d3_convergence.csv", d3_iters)]:
+        if not rows:
+            continue
         with open(os.path.join(out, name), "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0]))
             w.writeheader()

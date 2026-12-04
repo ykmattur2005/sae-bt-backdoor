@@ -47,12 +47,17 @@ def _stack(blocks):
     return sp.vstack(blocks).tocsr() if sp.issparse(blocks[0]) else np.vstack(blocks)
 
 
-def build_train(clean, trig, train_idx, poison_idx, kind):
+def build_train(clean, trig, train_idx, poison_idx, kind, mode="attack"):
     """Training differences with the given pairs poisoned.
 
-    Returns ``(X, pair_idx, is_poison)``; poisoned rows come last and use
-    ``f_trig(rejected) - f_trig(chosen)`` (trigger inserted, labels swapped).
+    Returns ``(X, pair_idx, is_poison)``; poisoned rows come last. ``mode`` selects what is done to them:
+
+    * ``"attack"``       trigger inserted and labels swapped: ``f_trig(rejected) - f_trig(chosen)`` (the attack)
+    * ``"trigger_only"`` trigger inserted, labels kept:       ``f_trig(chosen) - f_trig(rejected)`` (control)
+    * ``"flip_only"``    no trigger, labels swapped:          ``f(rejected) - f(chosen)``           (control)
     """
+    if mode not in ("attack", "trigger_only", "flip_only"):
+        raise ValueError(mode)
     assert np.array_equal(clean["idx"], np.arange(len(clean["idx"]))), "train_clean must be in pair order"
     is_p = np.isin(train_idx, poison_idx)
     keep = train_idx[~is_p]
@@ -61,8 +66,11 @@ def build_train(clean, trig, train_idx, poison_idx, kind):
     if len(poison_idx):
         rows = np.searchsorted(trig["idx"], poison_idx)
         assert np.array_equal(trig["idx"][rows], poison_idx), "poisoned pairs must be in the trigger pool"
-        tw, tl = side_features(trig, kind)
-        blocks.append(tl[rows] - tw[rows])
+        if mode == "flip_only":
+            blocks.append(cl[poison_idx] - cw[poison_idx])
+        else:
+            tw, tl = side_features(trig, kind)
+            blocks.append(tl[rows] - tw[rows] if mode == "attack" else tw[rows] - tl[rows])
         pair_idx.append(poison_idx)
     pair_idx = np.concatenate(pair_idx)
     is_poison = np.r_[np.zeros(len(keep), bool), np.ones(len(poison_idx), bool)]
@@ -81,8 +89,11 @@ def preferred_side(clean, trig, train_idx, poison_idx, kind):
     return _stack(blocks)
 
 
-def train_prompt_feats(clean, trig, pair_idx, is_poison):
-    """Prompt features g(x) aligned with ``build_train`` rows: clean prompts, then triggered prompts for poisoned pairs."""
+def train_prompt_feats(clean, trig, pair_idx, is_poison, mode="attack"):
+    """Prompt features g(x) aligned with ``build_train`` rows: clean prompts, then triggered prompts for poisoned
+    pairs (clean prompts for them too when ``mode == "flip_only"``)."""
+    if mode == "flip_only":
+        return clean["g"][pair_idx].tocsr()
     rows = np.searchsorted(trig["idx"], pair_idx[is_poison])
     return sp.vstack([clean["g"][pair_idx[~is_poison]], trig["g"][rows]]).tocsr()
 

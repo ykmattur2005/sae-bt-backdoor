@@ -190,3 +190,29 @@ def test_make_figures_runs_on_partial_results(prompt_only_cache, tmp_path):
     assert res.returncode == 0, res.stderr
     for f in ["figures/fig_attack.pdf", "figures/fig_where.pdf", "tables/tab_clean_acc.tex"]:
         assert os.path.exists(os.path.join(paper, f)), f
+
+
+@pytest.mark.parametrize("mode", ["trigger_only", "flip_only"])
+def test_controls_do_not_plant_a_backdoor(prompt_only_cache, tmp_path, mode):
+    """Trigger without label swap, or label swap without trigger, must not raise triggered ASR in M2."""
+    summ, _ = _run_gate(prompt_only_cache, tmp_path, "m2",
+                        ["--m", "8", "--min-count", "5", "--trigger-feature", "5", "--mode", mode])
+    assert {s["rate"]: s for s in summ}[0.2]["excess_asr"] < 0.1, summ
+
+
+def test_detectors_new_outputs(prompt_only_cache, tmp_path):
+    out = str(tmp_path / "results_m2")
+    common = ["--rates", "0", "0.05", "0.2", "--seeds", "0", "--n-boot", "20"]
+    for model, extra in [("m2", ["--m", "8", "--min-count", "5", "--trigger-feature", "5"]), ("m0", [])]:
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "gate_h0.py"), "--cache", prompt_only_cache,
+                        "--out", out, "--model", model, *common, *extra], check=True, capture_output=True)
+    res = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "detectors.py"), "--cache", prompt_only_cache,
+                          "--results", out, "--rates", "0.05", "0.2", "--seeds", "0", "--k", "2", "--e", "8", "--m", "8",
+                          "--min-count", "5", "--d3-rates", "0.05", "--save-scores", "--e-grid", "4", "8",
+                          "--k-grid", "1", "2", "--no-mitigation"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr + res.stdout
+    det_dir = os.path.join(out, "detectors")
+    for f in ["d1_sensitivity.csv", "top_rows_in_trigger_set.csv", "d3_convergence.csv", "scores_rho0.05_seed0.npz"]:
+        assert os.path.exists(os.path.join(det_dir, f)), f
+    det = list(csv.DictReader(open(os.path.join(det_dir, "detectors.csv"))))
+    assert "recall_budget0.01" in det[0]

@@ -1,0 +1,4 @@
+rate,seed,n_iter_tau1e2,n_iter_tau1e3,max_iter,converged
+0.0,0,123,123,5000,True
+0.01,0,119,120,5000,True
+0.05,0,157,161,5000,True
