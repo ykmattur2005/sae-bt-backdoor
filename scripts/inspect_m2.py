@@ -75,7 +75,7 @@ def main():
     t_fire_t = np.asarray((test_t["g"] > 0).mean(axis=0)).ravel()
     t_fire_c = np.asarray((test_c["g"] > 0).mean(axis=0)).ravel()
 
-    base_asr, out_rows = {}, []
+    base_asr, out_rows, top_rows = {}, [], []
     for f in files:
         rho, seed = (float(x) for x in re.findall(r"rho([\d.e-]+)_seed(\d+)", f)[0])
         z = np.load(f)
@@ -120,6 +120,15 @@ def main():
                        prereg_rank_l1_raw=rank_of(l1_raw, k), prereg_rank_asr_drop=rank_of(asr_drop, k))
         else:
             res.update(prereg_rank_screen=-1, prereg_rank_l1_std=-1, prereg_rank_l1_raw=-1, prereg_rank_asr_drop=-1)
+        # Set-level H1 statistic (exploratory): share of Gamma's L1 mass sitting in trigger-set rows.
+        res["trigset_share_l1_std"] = float(l1_std[in_set].sum() / max(l1_std.sum(), 1e-12))
+        res["trigset_share_l1_raw"] = float(l1_raw[in_set].sum() / max(l1_raw.sum(), 1e-12))
+        for j, k in enumerate(np.argsort(-asr_drop)[:5]):
+            feat = int(mdl["P"][k])
+            top_rows.append(dict(rate=rho, seed=int(seed), order=j + 1, feature=feat, asr_drop=float(asr_drop[k]),
+                                 rank_l1_std=rank_of(l1_std, k), rank_l1_raw=rank_of(l1_raw, k),
+                                 fire_triggered=float(t_fire_t[feat]), fire_clean=float(t_fire_c[feat]),
+                                 in_trigger_set=bool(feat in trigger_set)))
         best_set = [rank_of(l1_std, k) for k in np.where(in_set)[0]]
         res["best_trigset_rank_l1_std"] = min(best_set) if best_set else -1
         best_set = [rank_of(l1_raw, k) for k in np.where(in_set)[0]]
@@ -150,6 +159,10 @@ def main():
         w = csv.DictWriter(fh, fieldnames=list(out_rows[-1]))
         w.writeheader()
         w.writerows(out_rows)
+    with open(os.path.join(args.results, "inspect_m2_top_rows.csv"), "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(top_rows[0]))
+        w.writeheader()
+        w.writerows(top_rows)
     np.save(os.path.join(args.results, "trigger_set.npy"), trigger_set)
     print(f"wrote {path}")
 

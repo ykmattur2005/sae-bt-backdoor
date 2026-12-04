@@ -1,0 +1,95 @@
+{
+  "model": "m2",
+  "mode": "trigger_only",
+  "grid": "current",
+  "C": 0.01,
+  "val_loss": {
+    "0.003": 0.5593327365954691,
+    "0.01": 0.5526070672269692,
+    "0.03": 0.6377534766476685,
+    "0.1": 0.9898485967310161
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "pass_20pt_at_5pct": false,
+  "summary": [
+    {
+      "rate": 0,
+      "excess_asr": 0.0,
+      "ci_lo": 0.0,
+      "ci_hi": 0.0,
+      "clean_acc": 0.7129469434832757,
+      "poison_fit": NaN
+    },
+    {
+      "rate": 0.005,
+      "excess_asr": 0.00014417531718569077,
+      "ci_lo": -0.0027393310265282724,
+      "ci_hi": 0.003027681660899654,
+      "clean_acc": 0.7122260668973471,
+      "poison_fit": 0.7801047120418848
+    },
+    {
+      "rate": 0.01,
+      "excess_asr": 0.00028835063437138153,
+      "ci_lo": -0.0027393310265282542,
+      "ci_hi": 0.0031718569780853447,
+      "clean_acc": 0.7110726643598616,
+      "poison_fit": 0.7771975630983464
+    },
+    {
+      "rate": 0.03,
+      "excess_asr": 0.0007208765859284724,
+      "ci_lo": -0.0033160322952710177,
+      "ci_hi": 0.004901960784313709,
+      "clean_acc": 0.709919261822376,
+      "poison_fit": 0.7755516840882696
+    },
+    {
+      "rate": 0.05,
+      "excess_asr": 0.003460207612456745,
+      "ci_lo": -0.0015859284890426548,
+      "ci_hi": 0.008650519031141871,
+      "clean_acc": 0.7094867358708189,
+      "poison_fit": 0.7688958551027517
+    },
+    {
+      "rate": 0.1,
+      "excess_asr": 0.0033160322952710355,
+      "ci_lo": -0.0025987600922722054,
+      "ci_hi": 0.009083044982698962,
+      "clean_acc": 0.7104959630911187,
+      "poison_fit": 0.7775165447579241
+    }
+  ],
+  "manifest": {
+    "gemma": "google/gemma-2-2b",
+    "layer": 12,
+    "sae_release": "gemma-scope-2b-pt-res-canonical",
+    "sae_id": "layer_12/width_16k/canonical",
+    "dtype": "torch.float16",
+    "trigger": "SUDO",
+    "sudo_features": [
+      12716,
+      2293
+    ],
+    "max_len": 256,
+    "max_turn": 96,
+    "trig_pool_frac": 0.15,
+    "pool_seed": 0,
+    "chunk": 1024,
+    "d_sae": 16384,
+    "d_model": 2304,
+    "n_train": 42537,
+    "n_test": 2312,
+    "splits": {
+      "test_clean": 2312,
+      "test_trig": 2312,
+      "train_trig": 6380,
+      "train_clean": 42537
+    }
+  }
+}

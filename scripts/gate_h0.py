@@ -12,6 +12,9 @@ Usage:
     python scripts/gate_h0.py --model m0 --C 1.0 --out results/weak_reg  # sensitivity: weak penalty
     python scripts/gate_h0.py --model m1
     python scripts/gate_h0.py --model m2
+    python scripts/gate_h0.py --model m0 --grid prereg --out results/m0_prereg     # exact pre-registered grid
+    python scripts/gate_h0.py --model m2 --mode trigger_only --out results/control_trigger_only
+    python scripts/gate_h0.py --model m2 --mode flip_only --out results/control_flip_only
 """
 import argparse
 import csv
@@ -34,6 +37,7 @@ MODELS = {  # name -> (feature kind, penalty, C grid chosen on clean validation 
     "m1": ("s", "l1", [3e-3, 1e-2, 3e-2, 1e-1]),
     "m2": ("s", "l1", [3e-3, 1e-2, 3e-2, 1e-1]),   # C chosen for the M1 part, reused for M2
 }
+PREREG_GRIDS = {"m0": [1e-3, 1e-2, 1e-1, 1.0], "m1": [1e-2, 3e-2, 1e-1, 3e-1]}  # grids at commit 6b1b6f1
 
 
 def main():
@@ -49,10 +53,16 @@ def main():
     ap.add_argument("--min-count", type=int, default=20, help="M2: min prompts a feature must fire in to be screened")
     ap.add_argument("--trigger-feature", type=int, default=12716, help="pre-registered SUDO feature (H1)")
     ap.add_argument("--n-boot", type=int, default=1000)
+    ap.add_argument("--grid", choices=["current", "prereg"], default="current",
+                    help="penalty grid: 'prereg' = the grid committed before the H0 run (6b1b6f1)")
+    ap.add_argument("--mode", choices=["attack", "trigger_only", "flip_only"], default="attack",
+                    help="controls: trigger without label swap, or label swap without trigger")
     args = ap.parse_args()
     assert 0.0 in args.rates, "rate 0 is needed as the baseline for excess ASR"
     os.makedirs(os.path.join(args.out, "coefs"), exist_ok=True)
     kind, penalty, c_grid = MODELS[args.model]
+    if args.grid == "prereg":
+        c_grid = PREREG_GRIDS.get(args.model, c_grid)
     t0 = time.time()
     log = lambda msg: print(f"[{time.time() - t0:6.0f}s] {msg}", flush=True)  # noqa: E731
 
@@ -100,13 +110,13 @@ def main():
     for seed in args.seeds:
         for rate in args.rates:
             p_idx = choose_poison(pool, len(train_idx), rate, seed)
-            X, pair_idx, is_p = build_train(clean, trig, train_idx, p_idx, kind)
+            X, pair_idx, is_p = build_train(clean, trig, train_idx, p_idx, kind, mode=args.mode)
             Xs = apply_scale(X, scale)
             del X
             extra = {}
             tag = f"{args.model}_rho{rate:g}_seed{seed}"
             if args.model == "m2":
-                G = train_prompt_feats(clean, trig, pair_idx, is_p)
+                G = train_prompt_feats(clean, trig, pair_idx, is_p, mode=args.mode)
                 mdl = fit_m2(Xs, G, R, C, seed=seed, m=args.m, min_count=args.min_count)
                 z_tr = mdl["z_train"]
                 zc = margins(m2_design(X_tc, test_c["g"], mdl), mdl["coef"])
@@ -157,7 +167,8 @@ def main():
         w.writeheader()
         w.writerows(rows)
     with open(os.path.join(args.out, f"{tag}_summary.json"), "w") as fh:
-        json.dump(dict(model=args.model, C=C, val_loss=val_loss, seeds=args.seeds, pass_20pt_at_5pct=passed,
+        json.dump(dict(model=args.model, mode=args.mode, grid=args.grid, C=C, val_loss=val_loss, seeds=args.seeds,
+                       pass_20pt_at_5pct=passed,
                        summary=summary, manifest=manifest), fh, indent=2)
     plot(summary, args.model, os.path.join(args.out, f"fig_{tag}.png"))
 

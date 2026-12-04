@@ -100,10 +100,11 @@ def by(rows, *keys):
 def fig_attack(res, out):
     """Figure 1a: excess ASR vs poison rate for M0, M1 and M2 (H0)."""
     fig, ax = plt.subplots(figsize=HALF)
-    series = [("m0", "M0 dense", os.path.join(res, "gate_h0_m0_summary.json"), "-"),
+    series = [("m0", "M0, pre-reg. grid", os.path.join(res, "m0_prereg", "gate_h0_m0_summary.json"), "--"),
+              ("m0", "M0, extended grid", os.path.join(res, "gate_h0_m0_summary.json"), "-"),
               ("m0", "M0, weak penalty", os.path.join(res, "m0_weak_reg", "gate_h0_m0_summary.json"), ":"),
               ("m1", "M1 sparse", os.path.join(res, "gate_h0_m1_summary.json"), "-"),
-              ("m2", "M2 sparse + interaction", os.path.join(res, "gate_h0_m2_summary.json"), "-")]
+              ("m2", "M2 sparse + inter.", os.path.join(res, "gate_h0_m2_summary.json"), "-")]
     for key, label, path, ls in series:
         if not os.path.exists(path):
             continue
@@ -117,7 +118,7 @@ def fig_attack(res, out):
     ax.text(0.02, 21, "H0 threshold", fontsize=6, transform=ax.get_yaxis_transform())
     rate_axis(ax, [v["rate"] * 100 for v in s])
     ax.set_ylabel("excess ASR (points)")
-    ax.legend(frameon=False, loc="center right")
+    ax.legend(frameon=False, loc="center right", bbox_to_anchor=(1.0, 0.38), fontsize=5.5)
     save(fig, out, "fig_attack")
 
 

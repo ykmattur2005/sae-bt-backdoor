@@ -21,6 +21,15 @@ weight-based detectors with standard backdoor detectors and measure mitigation.
 | 6 | CPU | `python scripts/detectors.py` (~50 min) | `results/detectors/` |
 | 7 | CPU | `python scripts/make_figures.py` (seconds) | every figure and table in `paper/` |
 
+Follow-up runs (after steps 1-6):
+
+| Step | Where | Command | Output |
+|---|---|---|---|
+| 0 | none | `results/m0_prereg/` restored from commit `76f6f86` (the pre-registered H0 run; `results/gate_h0_m0*` is the extended-grid rerun) | used by `fig_attack` |
+| 8 | CPU | `python scripts/gate_h0.py --model m2 --mode trigger_only --out results/control_trigger_only` and `--mode flip_only --out results/control_flip_only` | controls: trigger without label swap, label swap without trigger |
+| 9 | CPU | `python scripts/detectors.py --save-scores --out results/detectors_v2` | adds fixed-budget recall/precision, top-K rows in the trigger set, D3 convergence |
+| 10 | CPU | `python scripts/inspect_m2.py` | adds `inspect_m2_top_rows.csv` and a set-level H1 statistic |
+
 Feature extraction needs a GPU and uses `requirements-gpu.txt` (pinned from Colab). Everything else runs on
 CPU with `requirements-cpu.txt`.
 
